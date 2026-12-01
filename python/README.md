@@ -43,7 +43,6 @@
 | 文件与路径 | `file_iterator`, `csv_writer`, `export_csv_from_database` | 函数 | `from mental1104 import ...` | 处理文件和 CSV 行。 |
 | 文件与路径 | `RenameOp`, `list_files`, `build_rename_plan`, `build_indexed_rename_plan`, `plan_directory_rename`, `plan_directory_rename_indexed`, `apply_rename_plan`, `rename_with_suffix`, `rename_with_regex_group`, `rename_with_index`, `validate_rename_plan` | dataclass / 函数 | `from mental1104.utils.batch_rename import ...` | 规划并执行避免冲突的批量文件重命名。 |
 | 应用辅助工具 | `extract_page_range` | 函数 | `from mental1104 import extract_page_range` | 从 PDF 中提取页面范围。 |
-| 应用辅助工具 | `AnkiApkgGenerator` | 类 | `from mental1104 import AnkiApkgGenerator` | 基于 JSON 输入构建简单的 Anki `.apkg` 卡组。 |
 | 上下文与 ASGI | `RequestCtx`, `ctx`, `set_ctx`, `reset_ctx`, `ctx_diag` | 类 / 函数 | `from mental1104 import ...` | 在 `ContextVar` 中保存请求上下文。 |
 | 上下文与 ASGI | `request_ctx_from_headers`, `RequestCtxMiddlewareFactory`, `RequestCtxContextVarMiddlewareFactory`, `register_request_ctx_middleware`, `register_all_request_ctx_middlewares` | 函数 / 类 | `from mental1104 import ...` | 从 FastAPI/Starlette 请求填充请求上下文。 |
 | 并发 | `CoroutinePool`, `GatherStrategy`, `AsCompletedStrategy`, `FirstSuccessfulStrategy`, `ThreadExecutorCoroutinePool`, `ProcessExecutorCoroutinePool`, `TaskExecutionStrategy` | 类 | `from mental1104 import ...` | 用可配置结果策略运行 async callable 批次。 |
@@ -357,19 +356,15 @@ validate_rename_plan(manual)
 ### 应用辅助工具
 
 - **类别：** 应用辅助工具
-- **类型：** 类和函数
+- **类型：** 函数
 - **定义位置：** `python/mental1104/app`
-- **导入：** `from mental1104 import AnkiApkgGenerator, extract_page_range`
-- **用途：** 生成简单 Anki 包并提取 PDF 页面范围。
+- **导入：** `from mental1104 import extract_page_range`
+- **用途：** 提取 PDF 页面范围。
 
 **基础用法：**
 
 ```python
-from mental1104 import AnkiApkgGenerator, extract_page_range
-
-generator = AnkiApkgGenerator(model_name="Basic", deck_name="Demo")
-generator.add_notes_from_json("cards.json")
-generator.save_to_file("demo.apkg")
+from mental1104 import extract_page_range
 
 extract_page_range("source.pdf", "chapter.pdf", 1, 3)
 ```
@@ -377,16 +372,15 @@ extract_page_range("source.pdf", "chapter.pdf", 1, 3)
 **REPL 用法：**
 
 ```python
->>> from mental1104 import AnkiApkgGenerator
->>> generator = AnkiApkgGenerator(deck_name="Demo")
->>> hasattr(generator, "save_to_file")
+>>> from mental1104 import extract_page_range
+>>> extract_page_range("source.pdf", "chapter.pdf", 1, 3) is None
 True
 ```
 
 **备注：**
 
-- `AnkiApkgGenerator` 需要 `genanki`；`extract_page_range` 需要 `pypdf`。
-- PDF 示例需要本地已有文件。
+- `extract_page_range` 需要 `pypdf`。
+- PDF 示例需要本地已有文件；生成 `chapter.pdf`，返回 `None`，无标准输出。
 
 ### 上下文和 FastAPI 辅助工具
 
