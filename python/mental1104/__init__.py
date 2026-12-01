@@ -10,7 +10,6 @@
 #   timed: mental1104.timed  (others: mental1104.utils.timed)
 
 # ---- Direct imports (safe modules; no mental1104 top-level imports) ----
-from mental1104.app.anki import AnkiApkgGenerator
 from mental1104.app.pdf import extract_page_range
 from mental1104.common.i18n.context import DEFAULT_LOCALE, activate, get_locale, locale_context, reset_locale
 from mental1104.common.i18n.fastapi import I18nMiddleware
@@ -119,7 +118,6 @@ __all__ = [
     'AbstractConsumer',
     'AbstractMessageQueue',
     'AbstractProducer',
-    'AnkiApkgGenerator',
     'AsCompletedStrategy',
     'AsyncMongoConnection',
     'AsyncMongoSession',
