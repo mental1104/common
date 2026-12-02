@@ -1,5 +1,64 @@
 # C++ 工具库
 
+## 文件与路径移动
+
+| 类别 | 名称 | 类型 | 定义 / include | 用途 |
+|---|---|---|---|---|
+| 文件处理 | `mental1104::file::move_file`, `MoveResult`, `MoveStatus` | 函数 / 结构体 / 枚举 | `include/mental1104/file/move.h`；`#include <mental1104/file/move.h>` | 支持部分成功报告的原子命名及跨卷移动 |
+
+运行时实现为 `src/file/move.cpp`，必须链接 `mental1104`；声明及实现兼容 C++11～23，
+路径使用 `std::string`，Windows 为 UTF-8，POSIX 为原始字节。
+
+```cpp
+#include <mental1104/file/move.h>
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <string>
+
+// 在新的空临时目录内运行；源写入完成后关闭。
+{ std::ofstream output("source.bin", std::ios::binary); output << "hello"; }
+const auto result = mental1104::file::move_file("source.bin", "target.bin");
+assert(result.status == mental1104::file::MoveStatus::Completed);
+std::ifstream input("target.bin", std::ios::binary);
+std::string text; input >> text;
+assert(text == "hello" && result.source_removed && !result.error);
+input.close();
+std::remove("target.bin");
+```
+
+示例结果：POSIX 无标准输出，断言通过，目标内容为 `hello`，源消失，最后回收目标。
+显式覆盖使用第三参数 `true`。首例及边界验证在 `test/unit/test_move_file.cpp`；
+`./dev test-cpp --file test_move_file`。
+
+平台：Linux 使用 `renameat2(RENAME_NOREPLACE)`；macOS 使用 `renamex_np(RENAME_EXCL)`。
+Windows 使用 `MoveFileExW`，仅支持同卷，成功后报告 `DurabilityUncertain`；
+不让系统隐式执行跨卷复制。其他 POSIX 缺少排他命名时明确拒绝默认调用。
+
+**状态与恢复：** 发布前失败按语言惯例抛异常或返回 error，保留源和旧目标，尽力删除本次临时项。
+发布后通过结果区分 `Completed`（完成）、`PublishedSourceRemains`（目标已发布，源可能只清理了一部分）、
+`DurabilityUncertain`（目录同步失败/不支持）；各语言枚举拼写见示例。
+结果同时携带源根是否删除及失败原因。目标发布后的同步失败会停止源清理；
+源删除后的同步失败仍报告不确定，并标明源已删除。不能对部分成功结果盲目重试，应先检查两端路径。
+
+**调用约束：** `target` 是最终路径，父目录必须存在，不追加文件名、不合并目录。
+默认禁止覆盖，由内核原子排他重命名裁决竞争；能力不支持时明确失败，不退化为“先检查再覆盖”。
+显式覆盖遵守原生类型规则：POSIX 可替换空目录，非空目录不会被合并。
+同路径、硬链接别名和将源目录移入自身后代均拒绝；顶层特殊类型及跨卷树内的 FIFO、设备、socket 等明确拒绝。
+
+**跨卷与元信息：** 只有明确的跨卷错误才进入复制流程。在目标父目录独占创建私有临时容器，
+按 64 KiB 分块复制、核对长度并逐字节读回，恢复普通 rwx 权限和 mtime，完成文件/目录同步后原子发布，
+再按已核验清单后序删除源并同步目录。不跟随符号链接，仅保留链接文本和 mtime。
+跨卷不具备端到端原子性；不保证 uid/gid、ACL、xattr、特权位、稀疏布局或硬链接拓扑。
+同卷保留原生 rename 的行为；完成状态确认目录同步，不额外替调用方刷新之前尚未持久化的源内容。
+
+**并发与中断：** 调用方必须独占源树，并保证祖先目录和目标父目录稳定可信。
+身份、大小和时间快照只能发现可观察变化，无法证明复制期间从未发生写入，不能代替排他访问。
+清理时不递归删除清单外的新项；清理错误可能留下部分源树。进程崩溃或断电可能遗留私有临时目录，
+需要人工核对后回收；本 API 不提供跨卷事务日志或自动重试。
+
+
+
 公共 C++ 头文件位于 `cpp/include/mental1104`。下面的包含示例假设已经通过仓库 CMake 安装，或包含路径中已有 `cpp/include`。
 
 现有 `network/mdns.hpp` 接口使用 `std::optional`，其运行时只在 C++17 及以上编译；基础库继续支持 C++11。
@@ -390,8 +449,8 @@ Pulsar 的 Producer 创建接口通过实际头文件与库进行编译链接探
 
 | 类别 | 名称 | 类型 | 包含 | 用途 |
 |---|---|---|---|---|
-| 平台与架构 | `M1104_OS_WINDOWS`, `M1104_OS_LINUX`, `M1104_OS_APPLE`, `M1104_OS_MACOS` | 宏 | `mental1104/meta/platform_support.h` | 判断编译目标的平台及 Apple 家族中的 macOS。 |
-| 平台与架构 | `M1104_ARCH_ARM64`, `M1104_ARCH_X86_64` | 宏 | `mental1104/meta/architecture_support.h` | 判断编译目标的原生 ARM64 或 X86_64 指令集。 |
+| 平台与架构 | `M1104_OS_WINDOWS`, `M1104_OS_LINUX`, `M1104_OS_APPLE`, `M1104_OS_MACOS` | 宏 | `mental1104/meta/environment/platform_support.h` | 判断编译目标的平台及 Apple 家族中的 macOS。 |
+| 平台与架构 | `M1104_ARCH_ARM64`, `M1104_ARCH_X86_64` | 宏 | `mental1104/meta/environment/architecture_support.h` | 判断编译目标的原生 ARM64 或 X86_64 指令集。 |
 | 容器与字符串 | `contains` | 函数模板 | `mental1104/util.h` | 检查 STL 容器成员关系和 map 键是否存在。 |
 | 容器与字符串 | `to_lower_copy` | 函数 | `mental1104/util.h` | 返回小写化后的 `std::string` 副本。 |
 | 容器与字符串 | `ExponentialBackoff` | 类 | `mental1104/util.h` | 按上限推进重试延迟，可显式加入对称随机抖动。 |
@@ -424,16 +483,52 @@ Pulsar 的 Producer 创建接口通过实际头文件与库进行编译链接探
 
 ## 详情
 
+`meta/environment/` 提供编译器、语言版本、平台和架构探测；
+`meta/compat/` 提供标准库能力探测与跨版本适配。
+使用具体组件时包含该组件的公开头即可；直接使用探测宏或兼容类型时包含对应头。
+原 `meta/*_support.h` 已迁移至上述目录，直接包含旧路径的调用方需要更新包含路径。
+
+### 字符串兼容类型
+
+- **类别 / 类型：** 标准兼容 / `mental1104::string_view` 类型别名、`M1104_HAS_STRING_VIEW` 宏。
+- **定义位置 / 包含：** `cpp/include/mental1104/meta/compat/string_view_support.h`；包含路径见下例。
+- **用途：** C++17 起使用借用的 `std::string_view`，C++11/14 使用拥有数据的 `std::string`。
+
+```cpp
+#include "mental1104/meta/compat/string_view_support.h"
+#include <cassert>
+
+/// 从存活的字符数组读取指定范围，无需链接库或手动释放资源。
+/// @return 断言通过后返回 0。
+int main() {
+    // 显式长度保留中间的 NUL；读取期间保持字符数组存活。
+    const char text[] = {'a', '\0', 'b', 'c'};
+    const mental1104::string_view value(text, 3);
+    assert(value.size() == 3);
+    assert(value[0] == 'a');
+    assert(value[1] == '\0');
+    assert(value[2] == 'b');
+    return 0;
+}
+```
+
+示例结果：断言通过，退出码为 0，无标准输出。
+
+`M1104_HAS_STRING_VIEW` 在 C++17 起为 1，旧标准为 0。借用视图不延长底层存储的生命周期，
+旧标准的副本可能分配内存；库与调用方仍须采用匹配的标准与 ABI 配置。
+原来仅包含 `compiler_support.h` 就使用该别名或宏的代码，需要改为包含 `string_view_support.h`。
+`compiler_support.h` 保留语言版本宏、头文件探测与生成构建配置的自动加载，不再引入字符串头文件。
+
 ### 平台与架构探测
 
 - **类别 / 类型：** 平台与架构 / 预处理宏。
-- **定义位置 / 包含：** `cpp/include/mental1104/meta/platform_support.h`、
-  `cpp/include/mental1104/meta/architecture_support.h`；包含路径见下例。
+- **定义位置 / 包含：** `cpp/include/mental1104/meta/environment/platform_support.h`、
+  `cpp/include/mental1104/meta/environment/architecture_support.h`；包含路径见下例。
 - **用途：** 在公共头、C 实现和 C++ 实现中使用同一套目标判断。
 
 ```cpp
-#include "mental1104/meta/platform_support.h"
-#include "mental1104/meta/architecture_support.h"
+#include "mental1104/meta/environment/platform_support.h"
+#include "mental1104/meta/environment/architecture_support.h"
 #include <iostream>
 
 /// 按编译目标选择名称；仅打印结果，无需链接 mental1104 或释放资源。

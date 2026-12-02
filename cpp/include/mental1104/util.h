@@ -1,7 +1,7 @@
 #ifndef __MENTAL1104_UTIL
 #define __MENTAL1104_UTIL
 
-#include "mental1104/meta/compiler_support.h"
+#include "mental1104/meta/compat/string_view_support.h"
 
 #include <algorithm>
 #include <cctype>

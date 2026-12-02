@@ -22,7 +22,7 @@ Use this reference after `SKILL.md` triggers. Load only the sections relevant to
 - C++ 文件放置及不再维护 examples 的规则见根目录 `AGENTS.md`。
 - Follow the declaration/implementation rules in the repository-root `AGENTS.md`. Open templates remain visible to callers; ordinary runtime implementations belong in compiled sources, with optional dependencies and ABI configuration modeled explicitly.
 - Use namespace `mental1104` for public APIs. Keep public names consistent with nearby files.
-- Use `cpp/include/mental1104/meta/compiler_support.h` feature macros: `M1104_CPLUSPLUS`, `M1104_HAS_CXX11/14/17/20/23`, `M1104_HAS_INCLUDE`, and `M1104_HAS_STRING_VIEW`.
+- Use `cpp/include/mental1104/meta/environment/compiler_support.h` for `M1104_CPLUSPLUS`, `M1104_HAS_CXX11/14/17/20/23`, and `M1104_HAS_INCLUDE`; include `mental1104/meta/compat/string_view_support.h` explicitly for `mental1104::string_view` and `M1104_HAS_STRING_VIEW`.
 - C++ common-library code must honor the complete `.github/workflows/cpp.yml` matrix: Linux GCC/Clang, macOS Clang/GCC, Windows MSVC, and C++11, C++14, C++17, C++20, and C++23. Ready PRs run the latest stable Linux fast lane; affected `main` updates and manual `PR Gate` runs exercise the complete matrix. Treat C++11 as the baseline for shared headers and broadly reused source unless the target is explicitly gated out of older standards.
 - Prefer `mental1104::string_view` in public APIs. It maps to `std::string_view` on C++17+ and `std::string` on C++11/14.
 - JSON 的编解码与对象访问分别维护在 `mental1104/json/codec.h`、`access.h`，原生适配集中在 `src/json/detail/`，SDK 为私有依赖。扩展后端时同步构建开关、生成能力配置、独立导出工程和现有共用契约测试，保留默认后端及错误、生命周期约定。具体 API、依赖版本和安装消费用法以 `cpp/README.md`、对应声明/实现及 `cpp/test/unit/json/` 为准，不在技能中维护实现快照。
