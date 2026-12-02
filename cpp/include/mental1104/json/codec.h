@@ -3,6 +3,7 @@
 /// @file
 /// JSON 编解码边界：加载文本为独占文档，并将只读文档序列化为独立文本。
 #include "mental1104/json/access.h"
+#include "mental1104/meta/compat/string_view_support.h"
 
 namespace mental1104 {
 /// 单次序列化结果；成功时 ok=true，text 独占紧凑 JSON 文本。

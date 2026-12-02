@@ -8,6 +8,9 @@
 #ifndef MENTAL1104_META_COMPILER_SUPPORT_H
 #define MENTAL1104_META_COMPILER_SUPPORT_H
 
+/// @file
+/// C++ 版本、头文件可用性与生成构建配置；字符串类型由 string_view_support.h 提供。
+
 // Normalize the C++ version macro:
 // - MSVC sets __cplusplus inconsistently; _MSVC_LANG is the reliable one there.
 #if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
@@ -25,47 +28,14 @@
 #define M1104_CXX23 202302L
 #define M1104_CXX26 202600L // placeholder; update when the standard finalizes
 
-// Convenience feature-level flags
-#if M1104_CPLUSPLUS >= M1104_CXX11
-#define M1104_HAS_CXX11 1
-#else
-#define M1104_HAS_CXX11 0
-#endif
-
-#if M1104_CPLUSPLUS >= M1104_CXX14
-#define M1104_HAS_CXX14 1
-#else
-#define M1104_HAS_CXX14 0
-#endif
-
-#if M1104_CPLUSPLUS >= M1104_CXX17
-#define M1104_HAS_CXX17 1
-#else
-#define M1104_HAS_CXX17 0
-#endif
-
-#if M1104_CPLUSPLUS >= M1104_CXX20
-#define M1104_HAS_CXX20 1
-#else
-#define M1104_HAS_CXX20 0
-#endif
-
-#if M1104_CPLUSPLUS >= M1104_CXX23
-#define M1104_HAS_CXX23 1
-#else
-#define M1104_HAS_CXX23 0
-#endif
-
-#if M1104_CPLUSPLUS >= M1104_CXX26
-#define M1104_HAS_CXX26 1
-#else
-#define M1104_HAS_CXX26 0
-#endif
-
-#include <string>
-#if M1104_HAS_CXX17
-#include <string_view>
-#endif
+// 表示当前语言标准至少达到该版本；使用 #if，而非只检查是否定义的 #ifdef。
+// 三元表达式保持原有 int 类型的 0/1，整体括号保证参与外部运算时的优先级。
+#define M1104_HAS_CXX11 ((M1104_CPLUSPLUS >= M1104_CXX11) ? 1 : 0)
+#define M1104_HAS_CXX14 ((M1104_CPLUSPLUS >= M1104_CXX14) ? 1 : 0)
+#define M1104_HAS_CXX17 ((M1104_CPLUSPLUS >= M1104_CXX17) ? 1 : 0)
+#define M1104_HAS_CXX20 ((M1104_CPLUSPLUS >= M1104_CXX20) ? 1 : 0)
+#define M1104_HAS_CXX23 ((M1104_CPLUSPLUS >= M1104_CXX23) ? 1 : 0)
+#define M1104_HAS_CXX26 ((M1104_CPLUSPLUS >= M1104_CXX26) ? 1 : 0)
 
 // __has_include wrapper: returns 1 when the header is reachable via the normal
 // include search path.
@@ -79,20 +49,5 @@
 #if M1104_HAS_INCLUDE("mental1104/build_config.h")
 #include <mental1104/build_config.h>
 #endif
-
-// string_view feature flag：C++17 起有 std::string_view，低于此关闭。
-#if M1104_HAS_CXX17
-#define M1104_HAS_STRING_VIEW 1
-#else
-#define M1104_HAS_STRING_VIEW 0
-#endif
-
-namespace mental1104 {
-#if M1104_HAS_STRING_VIEW
-using string_view = std::string_view; // C++17 起用 std::string_view
-#else
-using string_view = std::string; // C++11/14 回退到 std::string 保持接口一致
-#endif
-} // namespace mental1104
 
 #endif // MENTAL1104_META_COMPILER_SUPPORT_H

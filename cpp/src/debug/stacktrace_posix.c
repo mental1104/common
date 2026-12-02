@@ -12,8 +12,8 @@
 #endif
 #endif
 
-#include "mental1104/meta/architecture_support.h"
-#include "mental1104/meta/platform_support.h"
+#include "mental1104/meta/environment/architecture_support.h"
+#include "mental1104/meta/environment/platform_support.h"
 
 #if !M1104_OS_WINDOWS
 

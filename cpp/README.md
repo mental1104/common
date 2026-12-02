@@ -449,8 +449,8 @@ Pulsar 的 Producer 创建接口通过实际头文件与库进行编译链接探
 
 | 类别 | 名称 | 类型 | 包含 | 用途 |
 |---|---|---|---|---|
-| 平台与架构 | `M1104_OS_WINDOWS`, `M1104_OS_LINUX`, `M1104_OS_APPLE`, `M1104_OS_MACOS` | 宏 | `mental1104/meta/platform_support.h` | 判断编译目标的平台及 Apple 家族中的 macOS。 |
-| 平台与架构 | `M1104_ARCH_ARM64`, `M1104_ARCH_X86_64` | 宏 | `mental1104/meta/architecture_support.h` | 判断编译目标的原生 ARM64 或 X86_64 指令集。 |
+| 平台与架构 | `M1104_OS_WINDOWS`, `M1104_OS_LINUX`, `M1104_OS_APPLE`, `M1104_OS_MACOS` | 宏 | `mental1104/meta/environment/platform_support.h` | 判断编译目标的平台及 Apple 家族中的 macOS。 |
+| 平台与架构 | `M1104_ARCH_ARM64`, `M1104_ARCH_X86_64` | 宏 | `mental1104/meta/environment/architecture_support.h` | 判断编译目标的原生 ARM64 或 X86_64 指令集。 |
 | 容器与字符串 | `contains` | 函数模板 | `mental1104/util.h` | 检查 STL 容器成员关系和 map 键是否存在。 |
 | 容器与字符串 | `to_lower_copy` | 函数 | `mental1104/util.h` | 返回小写化后的 `std::string` 副本。 |
 | 容器与字符串 | `ExponentialBackoff` | 类 | `mental1104/util.h` | 按上限推进重试延迟，可显式加入对称随机抖动。 |
@@ -483,16 +483,52 @@ Pulsar 的 Producer 创建接口通过实际头文件与库进行编译链接探
 
 ## 详情
 
+`meta/environment/` 提供编译器、语言版本、平台和架构探测；
+`meta/compat/` 提供标准库能力探测与跨版本适配。
+使用具体组件时包含该组件的公开头即可；直接使用探测宏或兼容类型时包含对应头。
+原 `meta/*_support.h` 已迁移至上述目录，直接包含旧路径的调用方需要更新包含路径。
+
+### 字符串兼容类型
+
+- **类别 / 类型：** 标准兼容 / `mental1104::string_view` 类型别名、`M1104_HAS_STRING_VIEW` 宏。
+- **定义位置 / 包含：** `cpp/include/mental1104/meta/compat/string_view_support.h`；包含路径见下例。
+- **用途：** C++17 起使用借用的 `std::string_view`，C++11/14 使用拥有数据的 `std::string`。
+
+```cpp
+#include "mental1104/meta/compat/string_view_support.h"
+#include <cassert>
+
+/// 从存活的字符数组读取指定范围，无需链接库或手动释放资源。
+/// @return 断言通过后返回 0。
+int main() {
+    // 显式长度保留中间的 NUL；读取期间保持字符数组存活。
+    const char text[] = {'a', '\0', 'b', 'c'};
+    const mental1104::string_view value(text, 3);
+    assert(value.size() == 3);
+    assert(value[0] == 'a');
+    assert(value[1] == '\0');
+    assert(value[2] == 'b');
+    return 0;
+}
+```
+
+示例结果：断言通过，退出码为 0，无标准输出。
+
+`M1104_HAS_STRING_VIEW` 在 C++17 起为 1，旧标准为 0。借用视图不延长底层存储的生命周期，
+旧标准的副本可能分配内存；库与调用方仍须采用匹配的标准与 ABI 配置。
+原来仅包含 `compiler_support.h` 就使用该别名或宏的代码，需要改为包含 `string_view_support.h`。
+`compiler_support.h` 保留语言版本宏、头文件探测与生成构建配置的自动加载，不再引入字符串头文件。
+
 ### 平台与架构探测
 
 - **类别 / 类型：** 平台与架构 / 预处理宏。
-- **定义位置 / 包含：** `cpp/include/mental1104/meta/platform_support.h`、
-  `cpp/include/mental1104/meta/architecture_support.h`；包含路径见下例。
+- **定义位置 / 包含：** `cpp/include/mental1104/meta/environment/platform_support.h`、
+  `cpp/include/mental1104/meta/environment/architecture_support.h`；包含路径见下例。
 - **用途：** 在公共头、C 实现和 C++ 实现中使用同一套目标判断。
 
 ```cpp
-#include "mental1104/meta/platform_support.h"
-#include "mental1104/meta/architecture_support.h"
+#include "mental1104/meta/environment/platform_support.h"
+#include "mental1104/meta/environment/architecture_support.h"
 #include <iostream>
 
 /// 按编译目标选择名称；仅打印结果，无需链接 mental1104 或释放资源。
