@@ -2,7 +2,7 @@ name: PR Gate
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "cpp/**"
@@ -81,7 +81,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.cpp == 'true')
     uses: ./.github/workflows/cpp.yml
     with:
@@ -92,7 +92,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.python == 'true')
     uses: ./.github/workflows/python.yml
     with:
@@ -103,7 +103,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.golang == 'true')
     uses: ./.github/workflows/golang.yml
     with:
@@ -114,7 +114,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.rust == 'true')
     uses: ./.github/workflows/rust.yml
     with:
@@ -125,7 +125,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.dotnet == 'true')
     uses: ./.github/workflows/dotnet.yml
     with:
@@ -136,7 +136,7 @@ jobs:
     needs: changes
     if: >-
       always() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
        needs.changes.outputs.java == 'true')
     uses: ./.github/workflows/java.yml
     with:
@@ -149,7 +149,7 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/dev' &&
       contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     steps:
@@ -159,9 +159,9 @@ jobs:
           connection_url: ${{ secrets.SMTP_CONNECTION_URL }}
           from: ${{ secrets.MAIL_FROM }}
           to: ${{ secrets.MAIL_TO }}
-          subject: "[CI Failed] ${{ github.repository }} main manual gate"
+          subject: "[CI Failed] ${{ github.repository }} dev manual gate"
           body: |
-            main 分支手动门禁执行失败。
+            dev 分支手动门禁执行失败。
 
             仓库：${{ github.repository }}
             提交：${{ github.sha }}

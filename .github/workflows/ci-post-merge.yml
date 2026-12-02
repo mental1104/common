@@ -1,8 +1,8 @@
-name: Main Post-Merge Gate
+name: Dev Integration Gate
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - "cpp/**"
       - "python/**"
