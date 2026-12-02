@@ -4,9 +4,9 @@
 
 `common` 是一个多语言工具库和可复用代码片段仓库。它在同一工作区中维护 Python、C++、Go、Rust、.NET 和 Java 的小型可复用能力，并通过 `./dev` 命令封装常见的构建、测试、覆盖率、格式化和安装流程。
 
-此 README 是面向调用方用法文档的导航入口，不展开每个函数或类。详细的可调用 API 索引和最小用法示例由各语言 README 维护。
+此 README 是面向调用方用法文档的导航入口，不展开每个函数或类。C++ 用法以测试文件首例为入口，其他语言的详细用法由各语言 README 维护。
 
-C++ 支持在仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。首次构建的自动依赖准备、系统前提与选项见 [C++ 构建说明](./cpp/README.md#从源码构建)。
+C++ 支持在仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。
 
 NAS 工作区统一使用独立部署的 `code-server` 作为开发环境，在其终端进入仓库根目录运行 `./dev`；开发服务的镜像与部署配置由仓库外维护。
 
@@ -29,7 +29,7 @@ common 可作为 visitor 的 `common/` 子模块，或独立检出。原 `./dev 
 
 ## 文档规则
 
-新增公共函数、类、结构体、枚举、interface、trait、可复用方法、脚本、CLI 入口或包级工具时，必须在同一次变更中更新对应语言 README。
+新增公共函数、类、结构体、枚举、interface、trait、可复用方法、脚本、CLI 入口或包级工具时，C++ 同步维护相邻注释和测试首例，其他语言更新对应语言 README。具体归属见 [AGENTS.md](./AGENTS.md)。
 
 每个新条目必须包含：
 

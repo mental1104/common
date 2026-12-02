@@ -46,12 +46,11 @@ Generated code must satisfy these repository conditions:
 - 可复用脚本
 - CLI 入口
 
-新增或修改公共能力时，必须更新对应语言目录的 `README.md`。文档更新应写入语言专属 README，而不只写在源码注释中。
+公共能力的文档归属以根 `AGENTS.md` 为准；C++ 使用相邻注释和测试首例，不维护语言 README。其他语言新增或修改公共能力时，更新对应语言目录的 `README.md`。
 
 根目录 `README.md` 保持为高层导航页。函数、类、类型和脚本的详细用法应写入语言专属 README，例如：
 
 - `python/README.md`
-- `cpp/README.md`
 - `golang/README.md`
 - `rust/README.md`
 - `dotnet/README.md`

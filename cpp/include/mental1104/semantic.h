@@ -1,56 +1,42 @@
 #pragma once
-#include <type_traits>
 
 namespace mental1104 {
 
-// 仅禁拷贝，允许 noexcept 移动；不声明析构函数（避免抑制隐式 move）
-struct NonCopyable {
+/// 禁止派生类的默认复制操作，为默认移动操作保留条件。
+/// 派生类成员和特殊成员声明决定其最终移动能力及 noexcept 属性。
+/// 与 Pinned 互斥使用，可同时继承其他业务基类；无法阻止派生类自定义复制。
+struct MoveOnly {
 protected:
-  NonCopyable() = default;
+    /// 仅供派生类构造无状态的语义基类。
+    MoveOnly() = default;
 
-  NonCopyable(const NonCopyable &) = delete;
-  NonCopyable &operator=(const NonCopyable &) = delete;
+    /// 禁止复制基类子对象，使派生类的默认复制构造不可用。
+    MoveOnly(const MoveOnly &) = delete;
+    /// 禁止复制赋值基类子对象，使派生类的默认复制赋值不可用。
+    MoveOnly &operator=(const MoveOnly &) = delete;
 
-  NonCopyable(NonCopyable &&) noexcept = default;
-  NonCopyable &operator=(NonCopyable &&) noexcept = default;
+    /// 无状态基类的移动不抛异常，不替派生类转移任何资源。
+    MoveOnly(MoveOnly &&) noexcept = default;
+    /// 移动赋值不改变基类状态，返回当前基类子对象。
+    MoveOnly &operator=(MoveOnly &&) noexcept = default;
 };
 
-// 语义别名：Move-only（继承 NonCopyable），并显式公开移动成员
-struct Movable : NonCopyable {
+/// 禁止派生类的默认复制和移动操作，表达对象身份应固定在原位。
+/// 与 MoveOnly 互斥使用；无法阻止派生类自行实现复制或移动，
+/// 也不保证外部注册、指针及对象生命周期安全。
+struct Pinned {
 protected:
-  using NonCopyable::NonCopyable; // 禁止直接实例化基类
-public:
-  Movable() = default;
-  Movable(Movable &&) noexcept = default;
-  Movable &operator=(Movable &&) noexcept = default;
+    /// 仅供派生类在最终位置构造无状态的语义基类。
+    Pinned() = default;
 
-  Movable(const Movable &) = delete;
-  Movable &operator=(const Movable &) = delete;
+    /// 禁止默认复制构造另一个身份对象。
+    Pinned(const Pinned &) = delete;
+    /// 禁止通过默认复制赋值覆盖身份对象。
+    Pinned &operator=(const Pinned &) = delete;
+    /// 禁止默认移动构造迁移身份对象。
+    Pinned(Pinned &&) = delete;
+    /// 禁止通过默认移动赋值迁移身份对象。
+    Pinned &operator=(Pinned &&) = delete;
 };
 
-// 完全不可移动不可拷贝（资源绑死场景）
-struct Immovable {
-protected:
-  Immovable() = default;
-
-  Immovable(const Immovable &) = delete;
-  Immovable &operator=(const Immovable &) = delete;
-  Immovable(Immovable &&) = delete;
-  Immovable &operator=(Immovable &&) = delete;
-};
-
-// 在类体内一键声明“仅可移动”
-#define MENTAL1104_MOVE_ONLY(Class)                                            \
-public:                                                                        \
-  Class() = default;                                                           \
-  Class(Class &&) noexcept = default;                                          \
-  Class &operator=(Class &&) noexcept = default;                               \
-  Class(const Class &) = delete;                                               \
-  Class &operator=(const Class &) = delete;
-
-// 便捷 traits：是否“仅可移动”
-template <class T>
-inline constexpr bool is_move_only_v =
-    !std::is_copy_constructible_v<T> && std::is_move_constructible_v<T>;
-
-} // namespace mental1104
+}  // namespace mental1104

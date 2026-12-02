@@ -25,7 +25,7 @@ Use this reference after `SKILL.md` triggers. Load only the sections relevant to
 - Use `cpp/include/mental1104/meta/environment/compiler_support.h` for `M1104_CPLUSPLUS`, `M1104_HAS_CXX11/14/17/20/23`, and `M1104_HAS_INCLUDE`; include `mental1104/meta/compat/string_view_support.h` explicitly for `mental1104::string_view` and `M1104_HAS_STRING_VIEW`.
 - C++ common-library code must honor the complete `.github/workflows/cpp.yml` matrix: Linux GCC/Clang, macOS Clang/GCC, Windows MSVC, and C++11, C++14, C++17, C++20, and C++23. Ready PRs run the latest stable Linux fast lane; affected `dev` updates and manual `PR Gate` runs exercise the complete matrix. Treat C++11 as the baseline for shared headers and broadly reused source unless the target is explicitly gated out of older standards.
 - Prefer `mental1104::string_view` in public APIs. It maps to `std::string_view` on C++17+ and `std::string` on C++11/14.
-- JSON 的编解码与对象访问分别维护在 `mental1104/json/codec.h`、`access.h`，原生适配集中在 `src/json/detail/`，SDK 为私有依赖。扩展后端时同步构建开关、生成能力配置、独立导出工程和现有共用契约测试，保留默认后端及错误、生命周期约定。具体 API、依赖版本和安装消费用法以 `cpp/README.md`、对应声明/实现及 `cpp/test/unit/json/` 为准，不在技能中维护实现快照。
+- JSON 的编解码与对象访问分别维护在 `mental1104/json/codec.h`、`access.h`，原生适配集中在 `src/json/detail/`，SDK 为私有依赖。扩展后端时同步构建开关、生成能力配置、独立导出工程和现有共用契约测试，保留默认后端及错误、生命周期约定。具体 API、依赖版本和安装消费用法以对应声明/实现、构建配置及 `cpp/test/unit/json/` 为准，不在技能中维护实现快照。
 - Do not introduce C++17+ features into shared headers unless guarded with repository macros and a lower-standard fallback.
 - When using C++14/17/20/23 features in C++, provide a C++11-compatible fallback, isolate the code behind feature macros/CMake conditions, or make the target unavailable only where the CI matrix already excludes it.
 - For C++11-compatible templates, use trailing return types with `decltype(...)` when return type deduction would require newer standards.
@@ -44,8 +44,8 @@ Use this reference after `SKILL.md` triggers. Load only the sections relevant to
 - Web 后端场景通过 `m1104_add_web_backend_scenarios` 复用已编译的公共场景，每个实现只提供 `backend.h` 约定的工厂接入文件。CTest 每场景启动独立进程，筛选使用 `^(test_web_lifecycle|web\.)`；不要重新引入 installed 测试工程或旧 test_api/test_drogon 目标。GET 默认支持 HEAD，回调看到 Get，独立 Head 注册返回 false；不为拒绝隐式 HEAD 给 SDK 打补丁。Linux Drogon 的多 I/O 监听记录需校验地址一致，临时端口通过持续保留 SO_REUSEPORT 绑定统一分配。
 - Drogon 的 BeginningAdvice 先于 startListening，不可直接据此发布启动成功。适配器通过 SDK 本地 TCP 探测确认端口可连接，五秒超时失败；不发送 HTTP/TLS 业务数据。Linux 的 StartWaitsUntilListenerAcceptsConnections 场景人为阻塞监听线程验证时序，客户端不应通过重试掩盖 start 提前返回的错误。
 - Web 公共工厂、路由注册、`start(Endpoint&)`、`wait()` 返回 bool 并捕获内部异常，禁止恢复向业务层抛异常的接口。工厂通过空的 `unique_ptr<Server>&` 输出实例，失败保持输出原值；路由通过 const 引用传入并在捕获边界内复制。启动取消在 `complete_startup` 中与成功提交原子裁决：取消时不进入 Running 或事件循环，清理后 start/wait 返回 false。成功提交后的停止属于正常运行期停止。HTTP 转换异常映射 500，响应提交异常返回 false，会话发送异常返回 SendResult::Failed，SDK 回调不能让业务异常穿透事件线程。
-- MQ SDKs are private imported targets in `cpp/cmake/mq.cmake`. Debian/Ubuntu automatic system preparation or explicit `M1104_INSTALL_MQ_DEPS=ON` installs distro `librdkafka-dev` first, then Pulsar repository packages when available or Apache 4.2.0 DEBs with official SHA512 checks. No extra apt source is required. Missing packages require root or noninteractive `sudo -n`; failures stop configuration. Unsupported hosts and cross builds provide SDK paths. Pulsar needs C++17+ and probes the linked SDK for `createProducerV2`; preserve the older API path. Document broker environment separately in `cpp/README.md`.
-- C++ 测试目录、源码编译复用与执行标签按根 `AGENTS.md` 的 `C++ 测试构建与执行` 规则维护；调用方式见 `cpp/README.md`，构建实现集中在 `cmake/testing.cmake`、`benchmarks.cmake`，devtool 与其共用当前构建产物。
+- MQ SDKs are private imported targets in `cpp/cmake/mq.cmake`. Debian/Ubuntu automatic system preparation or explicit `M1104_INSTALL_MQ_DEPS=ON` installs distro `librdkafka-dev` first, then Pulsar repository packages when available or Apache 4.2.0 DEBs with official SHA512 checks. No extra apt source is required. Missing packages require root or noninteractive `sudo -n`; failures stop configuration. Unsupported hosts and cross builds provide SDK paths. Pulsar needs C++17+ and probes the linked SDK for `createProducerV2`; preserve the older API path. Keep broker environment requirements beside the relevant test fixtures.
+- C++ 测试目录、源码编译复用与执行标签按根 `AGENTS.md` 的 `C++ 测试构建与执行` 规则维护；用法以测试首例为入口，构建实现集中在 `cmake/testing.cmake`、`benchmarks.cmake`，devtool 与其共用当前构建产物。
 - In C++ implementation files, prefer `M1104_LOG_*` over direct `std::cout` / `std::cerr` for diagnostics unless the file is specifically testing stream behavior or intentionally writing a user-facing CLI stream.
 - For C++ class implementations, qualify member field and helper-method access with `this->` when touching state such as `entries_` or `epoll_fd_`; constructor initializer lists and out-of-class function definitions remain unqualified by necessity.
 - Preserve the file-local comment style. Chinese `用法` / `说明` comments are welcome when they explain non-obvious compatibility, ABI, concurrency, or algorithm decisions; avoid noisy comments.
@@ -112,7 +112,7 @@ Use this reference after `SKILL.md` triggers. Load only the sections relevant to
 
 ## Devops, CI, Coverage
 
-`./dev setup-cpp` 在准备子模块前检查宿主机编译依赖；调整 C++ 的必需系统依赖或覆盖率工具时，同步更新该预检及 `cpp/README.md`。
+`./dev setup-cpp` 在准备子模块前检查宿主机编译依赖；调整 C++ 的必需系统依赖或覆盖率工具时，同步更新该预检及相邻注释。
 
 - Devtool command modules live under `devops/devtool/commands/...`; register commands through the existing `configure(subparsers)` and alias patterns.
 - If adding a language-facing workflow, wire build/test/coverage/install/verify behavior through `./dev` first, then update CI to call the wrapper.
