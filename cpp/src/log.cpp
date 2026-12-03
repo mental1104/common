@@ -1,4 +1,5 @@
 #include "mental1104/log.h"
+#include "mental1104/string_utils.h"
 
 #include <cstdarg>
 
@@ -46,10 +47,8 @@ const char *detail::level_name(LogLevel lvl) {
 /// @param text 只读等级文本，不保存视图。
 /// @return 解析结果；未知名称返回 Info。
 LogLevel detail::level_from_string(string_view text) {
-  // 全局复用的快速小写化逻辑抽到了
-  // util::to_lower_copy，响应“快速转换大小写是很多场景都会用到的需求”，避免在这里内联重复实现。
-  // 显式带上 mental1104 命名空间，兜底调用公共 util 版本。
-  std::string tmp = mental1104::to_lower_copy(text);
+  // 统一转换等级文本，沿用公共字符串接口的 C locale 语义。
+  std::string tmp = mental1104::to_lower(text);
 
   if (tmp == "debug" || tmp == "dbg")
     return LogLevel::Debug;

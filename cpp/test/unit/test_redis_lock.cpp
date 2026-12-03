@@ -16,7 +16,7 @@
 #include "mental1104/log.h"
 #include "mental1104/random.h"
 #include "mental1104/redis_lock.h"
-#include "mental1104/util.h"
+#include "mental1104/concurrency/exponential_backoff.h"
 using namespace sw::redis;
 
 // 测试基类：统一初始化/跳过逻辑

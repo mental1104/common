@@ -3,12 +3,13 @@
 #include "mental1104/bloom_filter.h"
 #include "mental1104/c_api_raii.h"
 #include "mental1104/concurrency/coroutine/task.h"
+#include "mental1104/concurrency/exponential_backoff.h"
 #include "mental1104/concurrency/thread/thread_pool_executor.h"
 #include "mental1104/core/cache.h"
 #include "mental1104/json/codec.h"
 #include "mental1104/meta/compat/string_view_support.h"
 #include "mental1104/random.h"
-#include "mental1104/util.h"
+#include "mental1104/string_utils.h"
 
 #include <cstdio>
 #include <future>
@@ -93,7 +94,7 @@ Observation observe_consumer() {
     task.resume();
     task.resume();
 #endif
-    return {mental1104::to_lower_copy("MiXeD"), future.get(),
+    return {mental1104::to_lower(mental1104::to_upper("MiXeD")), future.get(),
         filter.contains(PrivateKey{7}), parse_ok, static_cast<bool>(file),
         !mental1104::random_hex<std::minstd_rand0>().empty(),
         static_cast<int>(backoff.next().count()), steps,
