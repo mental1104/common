@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <forward_list>
 #include <list>
 #include <map>
 #include <scoped_allocator>
 #include <set>
+#include <stack>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include "mental1104/contains.h"
+#include "mental1104/meta/environment/compiler_support.h"
 
 namespace {
 
@@ -77,6 +80,149 @@ auto can_query(int /*priority*/)
 /// @return 编译期假值。
 template <typename Container, typename Key>
 std::false_type can_query(...);
+
+/// 没有相等运算的元素，用来验证探测不会误报可查询。
+struct NonComparable {};
+
+/// 只允许条件语境转换，防止探测无意要求比较结果恰为 bool。
+struct ConditionResult {
+    bool value;
+
+    /// @return 保存的条件值，不执行隐式算术转换。
+    explicit operator bool() const { return value; }
+};
+
+/// 支持相等比较，但比较结果是显式布尔代理。
+struct ProxyElement {
+    int value;
+
+    /// @param key 只读查询值。
+    /// @return 元素与查询值相等的条件代理。
+    ConditionResult operator==(int key) const { return {value == key}; }
+};
+
+/// 仅提供基本遍历操作，不声明标准 iterator_traits。
+struct BasicIterator {
+    const ProxyElement *current;
+
+    /// @return 当前元素的只读引用，生命周期由范围所有者保证。
+    const ProxyElement &operator*() const { return *current; }
+
+    /// 前移一个元素，不修改元素。
+    /// @return 当前迭代器的引用。
+    BasicIterator &operator++() {
+        ++current;
+        return *this;
+    }
+
+    /// @param other 待比较的终点。
+    /// @return 两个位置不同时为真。
+    ConditionResult operator!=(const BasicIterator &other) const {
+        return {current != other.current};
+    }
+};
+
+/// 保存外部只读元素的边界，以无 traits 的迭代器提供遍历。
+struct BasicRange {
+    const ProxyElement *first;
+    const ProxyElement *last;
+
+    /// @return 首元素位置；不转移元素所有权。
+    BasicIterator begin() const { return {first}; }
+
+    /// @return 尾后位置。
+    BasicIterator end() const { return {last}; }
+};
+
+/// 与指针起点不同类型的终点，不能直接传给 C++11 std::find。
+struct PointerSentinel {
+    const int *last;
+};
+
+/// 比较指针迭代器和异构终点。
+/// @param current 当前元素位置。
+/// @param sentinel 尾后位置。
+/// @return 尚未到达终点时为 true。
+bool operator!=(const int *current, const PointerSentinel &sentinel) {
+    return current != sentinel.last;
+}
+
+/// 使用异构终点的只读范围，元素存储由调用方持有。
+struct SentinelRange {
+    const int *first;
+    const int *last;
+
+    /// @return 首元素的只读指针。
+    const int *begin() const { return first; }
+
+    /// @return 包含尾后指针的异构终点。
+    PointerSentinel end() const { return {last}; }
+};
+
+/// 只能遍历可变对象的范围，不满足 contains 的只读契约。
+struct MutableRange {
+    /// @return 空范围的起点；故意不提供 const 重载。
+    int *begin() { return nullptr; }
+
+    /// @return 空范围的终点；故意不提供 const 重载。
+    int *end() { return nullptr; }
+};
+
+/// 支持比较与解引用，但缺少递增，不能完成扫描。
+struct NonIncrementableIterator {
+    const int *current;
+
+    /// @return 当前元素的只读引用。
+    const int &operator*() const { return *current; }
+
+    /// @param other 另一个位置。
+    /// @return 位置不同时为 true。
+    bool operator!=(const NonIncrementableIterator &other) const {
+        return current != other.current;
+    }
+};
+
+/// 提供不完整迭代器的范围，仅用于编译期拒绝测试。
+struct NonIncrementableRange {
+    /// @return 不可递增的空起点。
+    NonIncrementableIterator begin() const { return {nullptr}; }
+
+    /// @return 不可递增的空终点。
+    NonIncrementableIterator end() const { return {nullptr}; }
+};
+
+#if M1104_HAS_CXX14
+/// 不可隐式转换成 int 的异构查询键。
+struct IntQuery {
+    int value;
+};
+
+/// 沿用十位数分组的键等价，同时允许异构查询。
+struct TransparentGroupLess {
+    using is_transparent = void;
+
+    /// @param left 左侧键。
+    /// @param right 右侧键。
+    /// @return 左键所属十位数组较小时为 true。
+    bool operator()(int left, int right) const {
+        return left / 10 < right / 10;
+    }
+
+    /// @param left 容器键。
+    /// @param right 异构查询键。
+    /// @return 容器键所属组较小时为 true。
+    bool operator()(int left, const IntQuery &right) const {
+        return (*this)(left, right.value);
+    }
+
+    /// @param left 异构查询键。
+    /// @param right 容器键。
+    /// @return 查询键所属组较小时为 true。
+    bool operator()(const IntQuery &left, int right) const {
+        return (*this)(left.value, right);
+    }
+};
+#endif
 
 }  // namespace
 
@@ -232,3 +378,88 @@ TEST(ContainsTest, RejectsInvalidAssociativeQueriesAtCompileTime) {
         "unordered multimap entry must not fall back to element scan");
     SUCCEED();  // 编译期断言承担本用例的契约验证。
 }
+
+/// 不可遍历、不可比较和不满足只读契约的调用必须在签名探测时失败。
+TEST(ContainsTest, RejectsInvalidScansAtCompileTime) {
+    static_assert(!decltype(can_query<std::stack<int>, int>(0))::value,
+        "stack must not appear queryable");
+    static_assert(
+        !decltype(can_query<std::vector<NonComparable>, NonComparable>(
+            0))::value,
+        "non-comparable elements must not appear queryable");
+    static_assert(!decltype(can_query<MutableRange, int>(0))::value,
+        "mutable-only ranges must not appear queryable");
+    static_assert(!decltype(can_query<NonIncrementableRange, int>(0))::value,
+        "non-incrementable ranges must not appear queryable");
+    SUCCEED();  // 编译期断言验证公开 API 的拒绝行为。
+}
+
+/// 标准迭代器继续走标准算法，覆盖输入类别、随机访问与代理引用。
+TEST(ContainsTest, StandardIteratorsRetainStdFindBackend) {
+    using Iterator = std::vector<int>::const_iterator;
+    using ForwardIterator = std::forward_list<int>::const_iterator;
+    static_assert(
+        mental1104::detail::ContainsUseStdFind<Iterator, Iterator, int>::value,
+        "vector must retain std::find");
+    static_assert(mental1104::detail::ContainsUseStdFind<ForwardIterator,
+                      ForwardIterator, int>::value,
+        "forward iterators must retain std::find");
+    static_assert(mental1104::detail::ContainsUseStdFind<const int *,
+                      const int *, int>::value,
+        "pointers must retain std::find");
+
+    const std::forward_list<int> values = {1, 3, 5};
+    EXPECT_TRUE(mental1104::contains(values, 3));
+    EXPECT_FALSE(mental1104::contains(values, 4));
+    const std::vector<bool> flags = {false, true};
+    EXPECT_TRUE(mental1104::contains(flags, true));
+    EXPECT_FALSE(mental1104::contains(std::vector<bool>{}, true));
+}
+
+/// 缺少标准 traits 时退回基本遍历，保留条件布尔代理的合法用法。
+TEST(ContainsTest, BasicIteratorsUseFallback) {
+    static_assert(!mental1104::detail::ContainsUseStdFind<BasicIterator,
+                      BasicIterator, int>::value,
+        "iterators without traits must use basic traversal");
+    static_assert(decltype(can_query<BasicRange, int>(0))::value,
+        "basic traversal must be queryable");
+    const ProxyElement values[] = {{1}, {3}, {5}};
+    const BasicRange range = {values, values + 3};
+    EXPECT_TRUE(mental1104::contains(range, 3));
+    EXPECT_FALSE(mental1104::contains(range, 4));
+    EXPECT_FALSE(mental1104::contains(BasicRange{values, values}, 1));
+}
+
+/// 起点和终点类型不同时也能扫描，并支持存在、不存在和空范围。
+TEST(ContainsTest, HeterogeneousSentinelsUseFallback) {
+    static_assert(!mental1104::detail::ContainsUseStdFind<const int *,
+                      PointerSentinel, int>::value,
+        "heterogeneous endpoints must use basic traversal");
+    const int values[] = {1, 3, 5};
+    const SentinelRange range = {values, values + 3};
+    EXPECT_TRUE(mental1104::contains(range, 3));
+    EXPECT_FALSE(mental1104::contains(range, 4));
+    EXPECT_FALSE(mental1104::contains(SentinelRange{values, values}, 1));
+}
+
+/// 即使迭代器有标准 traits，显式布尔相等结果也应由基本遍历处理。
+TEST(ContainsTest, ExplicitBooleanEqualityUsesFallback) {
+    using Iterator = std::vector<ProxyElement>::const_iterator;
+    static_assert(
+        !mental1104::detail::ContainsUseStdFind<Iterator, Iterator, int>::value,
+        "explicit boolean equality must use basic traversal");
+    const std::vector<ProxyElement> values = {{1}, {3}, {5}};
+    EXPECT_TRUE(mental1104::contains(values, 3));
+    EXPECT_FALSE(mental1104::contains(values, 4));
+}
+
+#if M1104_HAS_CXX14
+/// 异构键不可转换为元素且不支持元素相等，必须使用成员 find 的键等价。
+TEST(ContainsTest, HeterogeneousLookupRetainsMemberFind) {
+    const std::set<int, TransparentGroupLess> values = {12, 25};
+    static_assert(decltype(can_query<decltype(values), IntQuery>(0))::value,
+        "transparent member find must accept heterogeneous keys");
+    EXPECT_TRUE(mental1104::contains(values, IntQuery{19}));
+    EXPECT_FALSE(mental1104::contains(values, IntQuery{30}));
+}
+#endif
