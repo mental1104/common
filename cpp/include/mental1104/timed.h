@@ -14,10 +14,14 @@ namespace detail {
 /// 输出计时包装器的进入消息。
 /// @param name 调用期间有效的函数显示名称。
 void print_timed_enter(const std::string &name);
-/// 输出计时包装器的退出消息，保留原固定小数格式。
+/// 兼容旧已编译调用方，原样输出已拼接的标签，保留原固定小数格式。
 /// @param label 名称及 with 前缀，不保存引用。
 /// @param seconds 本次执行耗时，单位为秒。
 void print_timed_exit(const std::string &label, double seconds);
+/// 根据原始函数名称输出退出消息，空名称时不添加名称分隔空格。
+/// @param name 调用期间有效的原始函数名称，不含 with 前缀，不保存引用。
+/// @param seconds 本次执行耗时，单位为秒。
+void print_timed_exit_for_name(const std::string &name, double seconds);
 } // namespace detail
 
 // 针对函数类型 T = R(Args...) 的部分特化
@@ -34,7 +38,7 @@ public:
     R result = func(args...);
     auto end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> duration = end - start;
-    detail::print_timed_exit(this->name + " with ", duration.count());
+    detail::print_timed_exit_for_name(this->name, duration.count());
     return result;
   }
 
@@ -60,8 +64,7 @@ public:
     func(args...); // 不需要保存返回值
     auto end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> duration = end - start;
-    detail::print_timed_exit(
-        this->name.empty() ? "with " : this->name + " with ", duration.count());
+    detail::print_timed_exit_for_name(this->name, duration.count());
   }
 
 private:

@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <regex>
 #include <thread>
 
 #include "mental1104/timed.h" // 假设上面的代码保存在 timed.h 中
@@ -68,4 +69,57 @@ TEST_F(TimedTest, ThreadSafetyTest) {
 
   t1.join();
   t2.join();
+}
+
+/// 通过同一组原始名称验证两种偏特化的完整输出格式。
+class TimedOutputTest : public ::testing::TestWithParam<std::string> {};
+
+/// 验证返回值包装器保留结果，并且退出消息使用单个分隔空格。
+TEST_P(TimedOutputTest, ValueFunctionOutputFormat) {
+  const std::string &name = GetParam();
+  auto timed_add = mental1104::make_timed(add, name);
+
+  // 通过公开 API 捕获进入与退出消息，耗时只约束格式而不约束实际数值。
+  testing::internal::CaptureStdout();
+  const int result = timed_add(2, 3);
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  EXPECT_EQ(result, 5);
+  const std::string prefix = "Entering " + name + "\nExiting " +
+                             (name.empty() ? "" : name + " ");
+  EXPECT_TRUE(std::regex_match(
+      output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
+      << output;
+}
+
+/// 验证 void 包装器与返回值包装器使用相同的退出消息格式。
+TEST_P(TimedOutputTest, VoidFunctionOutputFormat) {
+  const std::string &name = GetParam();
+  auto timed_dummy = mental1104::make_timed(dummy_task, name);
+
+  // 无需等待实际时间，直接验证完整输出中的名称、空格和固定精度。
+  testing::internal::CaptureStdout();
+  timed_dummy(0);
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  const std::string prefix = "Entering " + name + "\nExiting " +
+                             (name.empty() ? "" : name + " ");
+  EXPECT_TRUE(std::regex_match(
+      output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
+      << output;
+}
+
+INSTANTIATE_TEST_SUITE_P(EmptyAndNamed, TimedOutputTest,
+                        ::testing::Values(std::string(),
+                                          std::string("NamedFunction")));
+
+/// 验证旧内部接口继续原样消费标签，避免保留旧符号却改变参数语义。
+TEST_F(TimedTest, LegacyExitLabelRemainsVerbatim) {
+  testing::internal::CaptureStdout();
+  mental1104::detail::print_timed_exit("Legacy with ", 0.25);
+  mental1104::detail::print_timed_exit("", 0.5);
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  EXPECT_EQ(output, "Exiting Legacy with 0.2500000000 seconds\n"
+                    "Exiting 0.5000000000 seconds\n");
 }

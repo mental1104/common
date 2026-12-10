@@ -12,12 +12,19 @@ void print_timed_enter(const std::string &name) {
   std::cout << "Entering " << name << '\n';
 }
 
-/// 输出耗时并沿用原来的流格式设置。
+/// 兼容旧已编译调用方：标签已包含名称和 with 前缀，不重新解释或拼接。
 /// @param label 名称与 with 前缀，不保存引用。
 /// @param seconds 执行耗时，单位为秒。
 void print_timed_exit(const std::string &label, double seconds) {
   std::cout << "Exiting " << label << std::fixed << std::setprecision(10)
             << seconds << " seconds" << std::endl;
+}
+
+/// 在已编译核心统一拼接退出标签，沿用旧接口的精度与刷新行为。
+/// @param name 原始函数名称，空名称时省略名称及其后分隔空格，不保存引用。
+/// @param seconds 执行耗时，单位为秒。
+void print_timed_exit_for_name(const std::string &name, double seconds) {
+  print_timed_exit(name.empty() ? "with " : name + " with ", seconds);
 }
 
 } // namespace detail
