@@ -42,7 +42,7 @@ TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
   timed_dummy(100); // 不验证返回值，仅验证不抛异常
 }
 
-// 测试时间测量功能
+/// 解析秒级耗时，验证计时覆盖实际等待且结果非负。
 TEST_F(TimedTest, MeasuresExecutionTime) {
   auto timed_dummy = mental1104::make_timed(dummy_task, "TimedTask");
 
@@ -54,6 +54,16 @@ TEST_F(TimedTest, MeasuresExecutionTime) {
   // 验证输出日志包含时间
   EXPECT_THAT(output, HasSubstr("Entering TimedTask"));
   EXPECT_THAT(output, HasSubstr("Exiting TimedTask with "));
+
+  // 解析实际输出，避免只有消息前缀正确却没有有效计时结果。
+  std::smatch match;
+  ASSERT_TRUE(std::regex_search(
+      output, match,
+      std::regex("Exiting TimedTask with ([+-]?[0-9]+\\.[0-9]+) seconds\n")));
+  const double seconds = std::stod(match[1].str());
+  EXPECT_GE(seconds, 0.0);
+  // 任务等待 100 ms，使用宽松的 50 ms 下限；调度延迟不设上限。
+  EXPECT_GE(seconds, 0.05);
 }
 
 // 测试辅助函数是否正确包装

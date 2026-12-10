@@ -30,14 +30,14 @@ void print_timed_exit_for_name(const std::string &name, double seconds);
 template <typename R, typename... Args>
 class Timed<R(Args...)> {
 public:
-  /// 执行被包装函数并在正常返回时输出耗时，异常继续传播。
+  /// 用单调时钟测量被包装函数并在正常返回时输出耗时，异常继续传播。
   /// @param args 按声明类型接收参数；值参数向被包装函数移动，引用保留原引用类别。
   /// @return 被包装函数返回的值。
   R operator()(Args... args) {
     detail::print_timed_enter(this->name);
-    auto start = std::chrono::high_resolution_clock::now();
+    auto start = std::chrono::steady_clock::now();
     R result = func(std::forward<Args>(args)...);
-    auto end = std::chrono::high_resolution_clock::now();
+    auto end = std::chrono::steady_clock::now();
     std::chrono::duration<double> duration = end - start;
     detail::print_timed_exit_for_name(this->name, duration.count());
     return result;
@@ -57,13 +57,13 @@ private:
 /// 包装无返回值的函数；模板负责调用，库负责计时消息输出。
 template <typename... Args> class Timed<void(Args...)> {
 public:
-  /// 执行被包装函数并在正常返回时输出耗时，异常继续传播。
+  /// 用单调时钟测量被包装函数并在正常返回时输出耗时，异常继续传播。
   /// @param args 按声明类型接收参数；值参数向被包装函数移动，引用保留原引用类别。
   void operator()(Args... args) {
     detail::print_timed_enter(this->name);
-    auto start = std::chrono::high_resolution_clock::now();
+    auto start = std::chrono::steady_clock::now();
     func(std::forward<Args>(args)...); // 不需要保存返回值
-    auto end = std::chrono::high_resolution_clock::now();
+    auto end = std::chrono::steady_clock::now();
     std::chrono::duration<double> duration = end - start;
     detail::print_timed_exit_for_name(this->name, duration.count());
   }
