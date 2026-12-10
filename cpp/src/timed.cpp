@@ -58,28 +58,17 @@ void print_timed_exit_for_name(const std::string &name, double seconds) {
     }
 }
 
-/// 默认观察者只路由控制台消息，格式化和模块输出锁均留在已编译核心。
-/// @param event 当前事件引用，不保存。
-void console_timed_observer(const TimedEvent &event) {
-    if (event.type == TimedEventType::Enter) {
-        print_timed_enter(event.name);
-    } else {
-        print_timed_exit_for_name(event.name, event.duration.count());
-    }
-}
-
 /// 同步通知的统一异常边界，不持控制台锁调用观察者。
 /// @param observer 实例回调，空时不构造事件。
-/// @param name 通知期间有效的名称，复制失败也忽略该次通知。
 /// @param type 当前事件类型。
 /// @param duration Exit 的原始耗时；Enter 不使用该值。
-void notify_timed(const TimedObserver &observer, const std::string &name,
-    TimedEventType type, std::chrono::duration<double> duration) noexcept {
+void notify_timed(const TimedObserver &observer, TimedEventType type,
+    std::chrono::duration<double> duration) noexcept {
     if (!observer) {
         return;
     }
     try {
-        const TimedEvent event{name, type, duration};
+        const TimedEvent event{type, duration};
         observer(event);
     } catch (...) {
         // 事件生命周期仅覆盖同步回调，异常不得改变目标返回值或异常。
@@ -87,4 +76,32 @@ void notify_timed(const TimedObserver &observer, const std::string &name,
 }
 
 }  // namespace detail
+
+namespace {
+/// 名称属于控制台策略，复制观察者时同时复制名称，不进入计时核心。
+class ConsoleTimedObserver {
+    std::string name;
+
+public:
+    /// @param name 显示名称，按值接收后转入当前观察者。
+    explicit ConsoleTimedObserver(std::string name) : name(std::move(name)) {}
+    /// 同步消费计时事件，输出异常由兼容输出核心隔离。
+    /// @param event 当前借用事件，不保存引用。
+    void operator()(const TimedEvent &event) const {
+        if (event.type == TimedEventType::Enter) {
+            detail::print_timed_enter(this->name);
+        } else {
+            detail::print_timed_exit_for_name(
+                this->name, event.duration.count());
+        }
+    }
+};
+}  // namespace
+
+/// 创建拥有独立名称状态的控制台观察者。
+/// @param name 显示名称，转入观察者；构造异常仍可传播。
+/// @return 可复制的控制台观察者。
+TimedObserver make_console_timed_observer(std::string name) {
+    return ConsoleTimedObserver(std::move(name));
+}
 }  // namespace mental1104

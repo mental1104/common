@@ -31,7 +31,7 @@ TEST_F(TimedTest, MinimalCompleteUsage) {
     /// 保存同步事件快照。
     /// @param event 只在当前回调内有效的借用事件。
     auto observed = mental1104::make_timed(
-        add, "Observed", [&events](const mental1104::TimedEvent &event) {
+        add, [&events](const mental1104::TimedEvent &event) {
             events.push_back(event);
         });
     EXPECT_EQ(observed(2, 5), 7);
@@ -59,14 +59,13 @@ TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
 TEST_F(TimedTest, MeasuresExecutionTime) {
     std::vector<mental1104::TimedEvent> events;
     /// @param event 同步事件，复制后用于校验名称、顺序和原始耗时。
-    auto timed_dummy = mental1104::make_timed(dummy_task, "TimedTask",
+    auto timed_dummy = mental1104::make_timed(dummy_task,
         [&events](
             const mental1104::TimedEvent &event) { events.push_back(event); });
     timed_dummy(100);
     ASSERT_EQ(events.size(), 2u);
     EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
     EXPECT_EQ(events[1].type, mental1104::TimedEventType::Exit);
-    EXPECT_EQ(events[1].name, "TimedTask");
     const double seconds = events[1].duration.count();
     EXPECT_GE(seconds, 0.0);
     // 任务等待 100 ms，使用宽松的 50 ms 下限；调度延迟不设上限。
@@ -731,19 +730,17 @@ TEST_F(TimedTest, ObserverSelectionAndDisabledNotifications) {
     mental1104::TimedObserver observer =
         [&events](
             const mental1104::TimedEvent &event) { events.push_back(event); };
-    auto pointer =
-        mental1104::make_timed<int, int, int>(add, "Pointer", observer);
-    auto action = mental1104::make_timed<int>(dummy_task, "Void", observer);
+    auto pointer = mental1104::make_timed<int, int, int>(add, observer);
+    auto action = mental1104::make_timed<int>(dummy_task, observer);
     auto explicit_value = mental1104::make_timed<int(int)>(
-        std::bind(add, 2, std::placeholders::_1), "Explicit", observer);
+        std::bind(add, 2, std::placeholders::_1), observer);
     /// @param value 输入整数。
     /// @return 输入增加一后的值。
     auto deduced = mental1104::make_timed(
-        [](int value) -> int { return value + 1; }, "Deduced", observer);
-    auto disabled =
-        mental1104::make_timed(add, "Disabled", mental1104::TimedObserver());
-    auto disabled_void =
-        mental1104::make_timed<void(int)>(dummy_task, "DisabledVoid", {});
+        [](int value) -> int { return value + 1; }, observer);
+    auto disabled = mental1104::make_timed(add, mental1104::TimedObserver());
+    auto disabled_void = mental1104::make_timed<void(int)>(
+        dummy_task, mental1104::TimedObserver());
     testing::internal::CaptureStdout();
     EXPECT_EQ(pointer(1, 2), 3);
     action(0);
@@ -754,10 +751,46 @@ TEST_F(TimedTest, ObserverSelectionAndDisabledNotifications) {
     const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_TRUE(output.empty());
     ASSERT_EQ(events.size(), 8u);
-    EXPECT_EQ(events[0].name, "Pointer");
-    EXPECT_EQ(events[2].name, "Void");
-    EXPECT_EQ(events[4].name, "Explicit");
-    EXPECT_EQ(events[6].name, "Deduced");
+}
+
+/// 控制台策略拥有名称副本，原名称变更及包装器复制不丢失显示上下文。
+TEST_F(TimedTest, ConsoleObserverOwnsName) {
+    std::string name = "OwnedName";
+    auto observer = mental1104::make_console_timed_observer(name);
+    name = "Changed";
+    auto timed = mental1104::make_timed(add, observer);
+    auto copied = timed;
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(timed(1, 2), 3);
+    EXPECT_EQ(copied(3, 4), 7);
+    const std::string output = testing::internal::GetCapturedStdout();
+    const std::string call =
+        "Entering OwnedName\nExiting OwnedName with [0-9]+\\.[0-9]{10} "
+        "seconds\n";
+    EXPECT_TRUE(std::regex_match(output, std::regex(call + call))) << output;
+}
+
+/// 自定义观察者通过捕获拥有名称和业务上下文，不依赖计时事件承载元数据。
+TEST_F(TimedTest, CustomObserverOwnsBusinessContext) {
+    std::vector<std::string> contexts;
+    std::vector<mental1104::TimedEvent> events;
+    std::string context = "Request42";
+    /// @param event 只消费类型与原始耗时；业务上下文是回调自己的值状态。
+    auto timed = mental1104::make_timed(add,
+        [context, &contexts, &events](const mental1104::TimedEvent &event) {
+            contexts.push_back(context);
+            events.push_back(event);
+        });
+    context = "Other";
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(timed(2, 5), 7);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(output.empty());
+    EXPECT_EQ(contexts, (std::vector<std::string>{"Request42", "Request42"}));
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
+    EXPECT_EQ(events[1].type, mental1104::TimedEventType::Exit);
+    EXPECT_GE(events[1].duration.count(), 0.0);
 }
 
 /// 观察者可抛任意异常，正常结果、引用身份和目标异常仍由目标决定。
@@ -769,18 +802,18 @@ TEST_F(TimedTest, ObserverExceptionsAreBestEffort) {
         ++notifications;
         throw std::bad_alloc();
     };
-    auto value = mental1104::make_timed(add, "Value", throwing);
-    auto action = mental1104::make_timed(dummy_task, "Void", throwing);
+    auto value = mental1104::make_timed(add, throwing);
+    auto action = mental1104::make_timed(dummy_task, throwing);
     int target = 7;
     /// @return 借用 target，观测失败不应影响引用身份。
     auto reference = mental1104::make_timed(
-        [&target]() -> int & { return target; }, "Reference", throwing);
+        [&target]() -> int & { return target; }, throwing);
     /// @return 独占资源，所有权转移给调用方。
     auto owned = mental1104::make_timed(
         []() -> std::unique_ptr<int> {
             return std::unique_ptr<int>(new int(9));
         },
-        "Owned", throwing);
+        throwing);
     EXPECT_EQ(value(2, 3), 5);
     EXPECT_NO_THROW(action(0));
     EXPECT_EQ(&reference(), &target);
@@ -791,8 +824,7 @@ TEST_F(TimedTest, ObserverExceptionsAreBestEffort) {
 
     /// @return 不返回，目标异常必须穿过失败的 Enter 通知。
     auto failure = mental1104::make_timed(
-        []() -> int { throw std::logic_error("target failure"); }, "Failure",
-        throwing);
+        []() -> int { throw std::logic_error("target failure"); }, throwing);
     EXPECT_THROW(failure(), std::logic_error);
     EXPECT_EQ(notifications, 9);  // 目标失败后不发送 Exit。
 }
@@ -806,7 +838,7 @@ TEST_F(TimedTest, CopiesObserverStatePerInstance) {
         [sequence, &seen](const mental1104::TimedEvent &) mutable {
             seen.push_back(++sequence);
         };
-    auto first = mental1104::make_timed(dummy_task, "First", observer);
+    auto first = mental1104::make_timed(dummy_task, observer);
     first(0);
     auto copied = first;
     first(0);
@@ -830,7 +862,7 @@ TEST_F(TimedTest, ObserverTimeIsExcluded) {
         ++notifications;
         observer_time += std::chrono::steady_clock::now() - start;
     };
-    auto timed = mental1104::make_timed(dummy_task, "Measured", observer);
+    auto timed = mental1104::make_timed(dummy_task, observer);
     const auto start = std::chrono::steady_clock::now();
     timed(0);
     const std::chrono::duration<double> total =
@@ -957,7 +989,7 @@ TEST_F(TimedTest, ObserverCanReenterConsole) {
     auto inner = mental1104::make_timed(dummy_task, "Inner");
     /// @param event Enter 时重入默认观察者。
     auto outer = mental1104::make_timed(
-        dummy_task, "Outer", [&inner](const mental1104::TimedEvent &event) {
+        dummy_task, [&inner](const mental1104::TimedEvent &event) {
             if (event.type == mental1104::TimedEventType::Enter) {
                 inner(0);
             }

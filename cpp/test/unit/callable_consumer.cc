@@ -49,7 +49,7 @@ int main() {
 #endif
     int notifications = 0;
     /// @param event 当前同步借用事件，计数验证组件仍能发送通知。
-    auto timed = mental1104::make_timed(increment, "Installed",
+    auto timed = mental1104::make_timed(increment,
         [&notifications](const mental1104::TimedEvent &) { ++notifications; });
     if (timed(3) != 4 || notifications != 2) {
         return 2;
