@@ -81,9 +81,6 @@ private:
   std::function<R(Args...)> func;
   std::string name;
 
-  template <typename U, typename... V>
-  friend Timed<U(V...)> make_timed(U (*func)(V...), const std::string &name);
-
   template <typename Signature, typename F>
   friend typename std::enable_if<
       detail::timed_callable_compatible<Signature, F>::value,
@@ -113,37 +110,12 @@ private:
   std::function<void(Args...)> func;
   std::string name;
 
-  template <typename... V>
-  friend Timed<void(V...)> make_timed(void (*func)(V...),
-                                      const std::string &name);
-
   template <typename Signature, typename F>
   friend typename std::enable_if<
       detail::timed_callable_compatible<Signature, F>::value,
       Timed<Signature>>::type
   make_timed(F &&func, const std::string &name);
 };
-
-/// 创建返回值函数的计时包装器。
-/// @param func 被包装的函数指针，调用包装器时必须有效。
-/// @param name 函数显示名称，复制到包装器；默认使用空名称。
-/// @return 按值返回持有函数和名称的计时包装器。
-template <typename R, typename... Args>
-Timed<R(Args...)> make_timed(R (*func)(Args...),
-                             const std::string &name = std::string()) {
-  return Timed<R(Args...)>(std::function<R(Args...)>(func), name);
-}
-
-// 针对返回类型为void的函数的辅助函数
-/// 创建无返回值函数的计时包装器。
-/// @param func 被包装的函数指针，调用包装器时必须有效。
-/// @param name 函数显示名称，复制到包装器；默认使用空名称。
-/// @return 按值返回持有函数和名称的计时包装器。
-template <typename... Args>
-Timed<void(Args...)> make_timed(void (*func)(Args...),
-                                const std::string &name = std::string()) {
-  return Timed<void(Args...)>(std::function<void(Args...)>(func), name);
-}
 
 /// 按显式函数签名创建通用计时包装器，例如 make_timed<int(int)>(callable)。
 /// 目标必须可复制且能适配 std::function<Signature>；不支持 move-only 目标。
@@ -160,6 +132,26 @@ typename std::enable_if<detail::timed_callable_compatible<Signature, F>::value,
 make_timed(F &&func, const std::string &name = std::string()) {
     return Timed<Signature>(
         std::function<Signature>(std::forward<F>(func)), name);
+}
+
+/// 创建返回值函数的计时包装器，委托给前面已声明的显式签名工厂。
+/// @param func 被包装的函数指针，调用包装器时必须有效。
+/// @param name 函数显示名称，复制到包装器；默认使用空名称。
+/// @return 按值返回持有函数和名称的计时包装器。
+template <typename R, typename... Args>
+Timed<R(Args...)> make_timed(R (*func)(Args...),
+    const std::string &name = std::string()) {
+    return make_timed<R(Args...)>(func, name);
+}
+
+/// 创建无返回值函数的计时包装器，委托给显式签名工厂。
+/// @param func 被包装的函数指针，调用包装器时必须有效。
+/// @param name 函数显示名称，复制到包装器；默认使用空名称。
+/// @return 按值返回持有函数和名称的计时包装器。
+template <typename... Args>
+Timed<void(Args...)> make_timed(void (*func)(Args...),
+    const std::string &name = std::string()) {
+    return make_timed<void(Args...)>(func, name);
 }
 
 /// 为具有单一非模板 operator() 的目标自动推导函数签名。

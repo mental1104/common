@@ -464,14 +464,19 @@ TEST_F(TimedTest, AdaptsFunctionAndBindObjects) {
 /// 原函数/函数指针、显式返回类型、显式完整签名入口均保持可选择。
 TEST_F(TimedTest, SelectsLegacyAndExplicitOverloads) {
     auto legacy = mental1104::make_timed<int>(add);
+    // 旧入口允许显式指定返回类型及全部参数，void 专用入口指定参数包。
+    auto legacy_full = mental1104::make_timed<int, int, int>(add);
+    auto legacy_void_args = mental1104::make_timed<int>(dummy_task);
     auto pointer = mental1104::make_timed(&add);
     auto explicit_pointer = mental1104::make_timed<int(int, int)>(add);
     auto legacy_void = mental1104::make_timed(dummy_task);
     auto explicit_void = mental1104::make_timed<void(int)>(dummy_task);
     EXPECT_EQ(legacy(1, 2), 3);
+    EXPECT_EQ(legacy_full(7, 8), 15);
     EXPECT_EQ(pointer(3, 4), 7);
     EXPECT_EQ(explicit_pointer(5, 6), 11);
     legacy_void(0);
+    legacy_void_args(0);
     explicit_void(0);
 
     TimedOverloadedFunctor overloaded;
