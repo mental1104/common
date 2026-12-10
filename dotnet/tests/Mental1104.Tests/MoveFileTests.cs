@@ -22,7 +22,18 @@ public sealed class LinuxMoveFactAttribute : FactAttribute
     public LinuxMoveFactAttribute() { if (!OperatingSystem.IsLinux()) Skip = "Linux statx move suite"; }
 }
 
-/// <summary>验证公开移动、真实跨卷、冲突和部分成功的调用方行为。</summary>
+/// <summary>在支持原生移动的平台执行公共契约，其他平台在发现阶段跳过。</summary>
+public sealed class NativeMoveFactAttribute : FactAttribute
+{
+    /// <summary>只允许 Windows 或 Linux x64/arm64，不执行文件操作。</summary>
+    public NativeMoveFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows() && (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)))
+            Skip = "Windows or Linux x64/arm64 required";
+    }
+}
+
+/// <summary>验证公开移动、真实跨卷、冲突和发布后失败的调用方行为。</summary>
 public sealed class MoveFileTests
 {
     /// <summary>最小完整用法：准备资源、公开调用、核验结果，using 自动回收目录。</summary>
@@ -39,12 +50,26 @@ public sealed class MoveFileTests
             Assert.Equal("hello", File.ReadAllText(source));
             return;
         }
-        MoveResult result = FileOperations.MoveFile(source, target);
-        // 同时核验状态、目标内容与源清理；using 结束回收全部测试文件。
-        Assert.Equal(OperatingSystem.IsWindows() ? MoveStatus.DurabilityUncertain : MoveStatus.Completed, result.Status);
-        Assert.True(result.SourceRemoved);
-        if (OperatingSystem.IsLinux()) Assert.Null(result.Error);
+        FileOperations.MoveFile(source, target);
+        // 核验目标内容与源清理；using 结束回收全部测试文件。
         Assert.Equal("hello", File.ReadAllText(target)); Assert.False(File.Exists(source));
+    }
+
+    /// <summary>两平台复用默认冲突、别名和显式覆盖规则，独立核验两端实际内容。</summary>
+    [NativeMoveFact]
+    public void CommonFileConflictsAndOverwrite()
+    {
+        using var root = new Root();
+        string source = Path.Combine(root.Path, "source"), target = Path.Combine(root.Path, "target");
+        File.WriteAllText(source, "new"); File.WriteAllText(target, "old");
+        Assert.Throws<IOException>(() => FileOperations.MoveFile(source, target));
+        Assert.Throws<IOException>(() => FileOperations.MoveFile(source, source, true));
+        Assert.Equal("new", File.ReadAllText(source)); Assert.Equal("old", File.ReadAllText(target));
+        FileOperations.MoveFile(source, target, true);
+        Assert.Equal("new", File.ReadAllText(target)); Assert.False(File.Exists(source));
+        string tree = Path.Combine(root.Path, "tree"); Directory.CreateDirectory(tree);
+        Assert.Throws<IOException>(() => FileOperations.MoveFile(tree, Path.Combine(tree, "child")));
+        Assert.True(Directory.Exists(tree));
     }
 
     /// <summary>cross 控制真实卷模式；验证空/大文件、普通权限、mtime、目录和悬空链接。</summary>
@@ -63,7 +88,7 @@ public sealed class MoveFileTests
             File.SetLastWriteTimeUtc(source, stamp);
             if (OperatingSystem.IsLinux()) File.SetUnixFileMode(source, (UnixFileMode)0x1a0);
             ProbeCross(source, target, cross);
-            Assert.Equal(MoveStatus.Completed, FileOperations.MoveFile(source, target).Status);
+            FileOperations.MoveFile(source, target);
             Assert.Equal(data, File.ReadAllBytes(target)); Assert.False(File.Exists(source));
             Assert.Equal(stamp, File.GetLastWriteTimeUtc(target));
             if (OperatingSystem.IsLinux()) Assert.Equal((UnixFileMode)0x1a0, File.GetUnixFileMode(target));
@@ -73,12 +98,12 @@ public sealed class MoveFileTests
         Directory.CreateDirectory(Path.Combine(tree, "empty")); File.WriteAllText(Path.Combine(tree, "data"), "tree");
         Assert.Equal(0, Link(Path.Combine(tree, "data"), Path.Combine(tree, "alias")));
         File.CreateSymbolicLink(Path.Combine(tree, "link"), "missing");
-        Assert.Equal(MoveStatus.Completed, FileOperations.MoveFile(tree, moved).Status);
+        FileOperations.MoveFile(tree, moved);
         Assert.True(Directory.Exists(Path.Combine(moved, "empty")));
         Assert.Equal("tree", File.ReadAllText(Path.Combine(moved, "data")));
         Assert.Equal("missing", new FileInfo(Path.Combine(moved, "link")).LinkTarget);
         File.CreateSymbolicLink(Path.Combine(root.Path, "root-link"), "missing-root");
-        Assert.Equal(MoveStatus.Completed, FileOperations.MoveFile(Path.Combine(root.Path, "root-link"), Path.Combine(dest.Path, "moved-link")).Status);
+        FileOperations.MoveFile(Path.Combine(root.Path, "root-link"), Path.Combine(dest.Path, "moved-link"));
     }
 
     /// <summary>cross 控制卷模式；默认不覆盖链接，显式覆盖才替换，目录不合并。</summary>
@@ -92,7 +117,7 @@ public sealed class MoveFileTests
         File.WriteAllText(source, "new"); File.CreateSymbolicLink(target, "missing");
         Assert.Throws<IOException>(() => FileOperations.MoveFile(source, target));
         Assert.Equal("new", File.ReadAllText(source)); Assert.Equal("missing", new FileInfo(target).LinkTarget);
-        Assert.Equal(MoveStatus.Completed, FileOperations.MoveFile(source, target, true).Status);
+        FileOperations.MoveFile(source, target, true);
         Assert.Equal("new", File.ReadAllText(target)); File.Delete(target);
         Directory.CreateDirectory(source); Directory.CreateDirectory(target); File.WriteAllText(Path.Combine(target, "old"), "old");
         File.WriteAllText(Path.Combine(source, "new"), "new");
@@ -102,7 +127,7 @@ public sealed class MoveFileTests
         Assert.Empty(Directory.GetDirectories(dest.Path, ".move-*"));
         Assert.Equal("old", File.ReadAllText(Path.Combine(target, "old")));
         File.Delete(Path.Combine(target, "old"));
-        Assert.Equal(MoveStatus.Completed, FileOperations.MoveFile(source, target, true).Status);
+        FileOperations.MoveFile(source, target, true);
     }
 
     /// <summary>同路径、硬链接、后代、FIFO 和缺失父目录均拒绝。</summary>
@@ -120,7 +145,7 @@ public sealed class MoveFileTests
         Assert.Equal("safe", File.ReadAllText(source));
     }
 
-    /// <summary>phase 指定故障边界；验证发布前保留源/旧目标，发布后只报告部分成功。</summary>
+    /// <summary>phase 指定故障边界；验证发布前保留源/旧目标，发布后报告异常并保留已发布目标。</summary>
     [LinuxMoveTheory]
     [InlineData("copy")]
     [InlineData("interrupt")]
@@ -144,9 +169,10 @@ public sealed class MoveFileTests
         }
         else
         {
-            MoveResult result = FileOperations.MoveWith(source, target, phase == "alias-race", io);
-            Assert.Equal(phase is "delete" or "alias-race" ? MoveStatus.PublishedSourceRemains : MoveStatus.DurabilityUncertain, result.Status);
-            Assert.Equal(phase is "source-sync" or "native-sync", result.SourceRemoved); Assert.NotNull(result.Error);
+            IOException error = Assert.Throws<IOException>(() => FileOperations.MoveWith(source, target, phase == "alias-race", io));
+            Assert.Contains(phase is "alias-race" or "native-sync" ? "rename completed" : "target published", error.Message);
+            Assert.NotNull(error.InnerException);
+            Assert.Equal(phase is "source-sync" or "native-sync", !File.Exists(source));
             Assert.Equal("original", File.ReadAllText(target));
         }
         Assert.Empty(Directory.GetDirectories(root.Path, ".move-*"));
@@ -166,8 +192,8 @@ public sealed class MoveFileTests
     {
         using var root = new Root(); string source = Path.Combine(root.Path, "tree"), target = Path.Combine(root.Path, "target");
         Directory.CreateDirectory(source); File.WriteAllText(Path.Combine(source, "a"), "a"); File.WriteAllText(Path.Combine(source, "b"), "b");
-        MoveResult result = FileOperations.MoveWith(source, target, false, new PartialIo(source));
-        Assert.Equal(MoveStatus.PublishedSourceRemains, result.Status); Assert.False(result.SourceRemoved);
+        IOException error = Assert.Throws<IOException>(() => FileOperations.MoveWith(source, target, false, new PartialIo(source)));
+        Assert.Contains("source cleanup failed", error.Message);
         Assert.Equal("a", File.ReadAllText(Path.Combine(target, "a"))); Assert.Equal("b", File.ReadAllText(Path.Combine(target, "b")));
         Assert.Single(Directory.GetFiles(source));
     }

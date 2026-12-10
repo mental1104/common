@@ -4,8 +4,8 @@
 #include <string>
 
 #include "mental1104/common/c_api_compat.h"
-#include "mental1104/meta/environment/architecture_support.h"
-#include "mental1104/meta/environment/platform_support.h"
+#include "mental1104/std/environment/architecture_support.h"
+#include "mental1104/std/environment/platform_support.h"
 
 /// 读取独立 C 编译单元的平台位掩码；无需参数或资源释放。
 /// @return Windows/Linux/Apple/macOS 分别占第 0/1/2/3 位。

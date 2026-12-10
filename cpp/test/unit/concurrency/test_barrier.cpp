@@ -1,5 +1,5 @@
 #include "mental1104/concurrency/barrier.h"
-#include "mental1104/meta/compat/barrier_support.h"
+#include "mental1104/std/compat/barrier_support.h"
 
 #include <gtest/gtest.h>
 

@@ -30,38 +30,6 @@ public final class FileOperations {
   /** 工具类只提供静态入口，不创建实例。 */
   private FileOperations() {}
 
-  /** 目标已发布后的状态；发布前失败通过 IOException 报告。 */
-  public enum MoveStatus {
-    /** 源已清理，必要的目录同步成功。 */
-    COMPLETED,
-    /** 目标已发布，源树可能只清理了一部分。 */
-    PUBLISHED_SOURCE_REMAINS,
-    /** 命名成功，但目录持久化无法确认。 */
-    DURABILITY_UNCERTAIN
-  }
-
-  /** 已发布的不可变结果；持久化不确定时另查 sourceRemoved。 */
-  public static final class MoveResult {
-    /** 最终阶段，目录同步失败优先报告。 */
-    public final MoveStatus status;
-    /** 源根目录项是否已删除。 */
-    public final boolean sourceRemoved;
-    /** 完成时为 null，部分成功时为具体原因。 */
-    public final IOException error;
-
-    /**
-     * 构造发布后的状态。
-     * @param status 最终阶段
-     * @param sourceRemoved 源根是否已删除
-     * @param error 完成时为 null，否则为失败原因
-     */
-    private MoveResult(MoveStatus status, boolean sourceRemoved, IOException error) {
-      this.status = status;
-      this.sourceRemoved = sourceRemoved;
-      this.error = error;
-    }
-  }
-
   /** 原生命名失败，保留 errno 以便只对 EXDEV 降级。 */
   static final class NativeIOException extends IOException {
     private static final long serialVersionUID = 1L;
@@ -149,10 +117,9 @@ public final class FileOperations {
       }
     }
 
-    /** 同步 path 的目录项；provider 不支持时报告 IOException，绝不假装持久化完成。 */
+    /** POSIX 同步 path 目录并外传错误；Windows 跳过不支持的目录同步，不承诺断电持久化。 */
     void syncDirectory(Path path) throws IOException {
-      if (Platform.isWindows())
-        throw new IOException("directory sync unsupported on Windows");
+      if (Platform.isWindows()) return;
       try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
         channel.force(true);
       }
@@ -275,7 +242,7 @@ public final class FileOperations {
   }
 
   /** 执行跨卷 source 到 target 的协议；overwrite 控制最终发布，io 保留阶段边界。 */
-  private static MoveResult crossMove(Path source, Path target, boolean overwrite, MoveIo io)
+  private static void crossMove(Path source, Path target, boolean overwrite, MoveIo io)
       throws IOException {
     if (Platform.isWindows())
       throw new IOException("cross-volume move unsupported on Windows");
@@ -289,17 +256,17 @@ public final class FileOperations {
       io.syncDirectory(stage);
       io.syncDirectory(parent(target));
       io.rename(payload, target, overwrite);
-      // 从这里开始不再抛出普通 I/O 异常，避免误报为“未发布”。
+      // 从这里开始的异常注明目标已发布；保留目标和剩余源，不回滚。
       try {
         Files.delete(stage);
         io.syncDirectory(parent(target));
       } catch (IOException e) {
-        return new MoveResult(MoveStatus.DURABILITY_UNCERTAIN, false, e);
+        throw new IOException("target published; directory sync failed: " + target, e);
       }
       try {
         for (Entry entry : entries) entry.verify(false);
       } catch (IOException e) {
-        return new MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, false, e);
+        throw new IOException("target published; source cleanup failed: " + source, e);
       }
       for (int i = entries.size() - 1; i >= 0; --i) {
         Entry entry = entries.get(i);
@@ -308,22 +275,21 @@ public final class FileOperations {
           entry.verify(true);
           io.remove(entry.path);
         } catch (IOException e) {
-          return new MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, false, e);
+          throw new IOException("target published; source cleanup failed: " + entry.path, e);
         }
         try {
           io.syncDirectory(parent(entry.path));
         } catch (IOException e) {
-          return new MoveResult(MoveStatus.DURABILITY_UNCERTAIN, i == 0, e);
+          throw new IOException("target published; sync after source removal failed: " + entry.path, e);
         }
       }
-      return new MoveResult(MoveStatus.COMPLETED, true, null);
     } finally {
       discard(stage);
     }
   }
 
-  /** 用 io 移动 source 到 target，overwrite 控制原子覆盖；发布前抛 IOException。 */
-  static MoveResult moveWith(Path source, Path target, boolean overwrite, MoveIo io)
+  /** 用 io 移动 source 到 target，overwrite 控制原子覆盖；任一阶段失败抛 IOException，发布后注明阶段与路径。 */
+  static void moveWith(Path source, Path target, boolean overwrite, MoveIo io)
       throws IOException {
     Path src = source.toAbsolutePath().normalize(), dst = target.toAbsolutePath().normalize();
     Entry entry = new Entry(src);
@@ -342,7 +308,8 @@ public final class FileOperations {
     } catch (NativeIOException e) {
       if (e.code != (Platform.isWindows() ? 17 : 18))
         throw e;
-      return crossMove(src, dst, overwrite, io);
+      crossMove(src, dst, overwrite, io);
+      return;
     }
     // 覆盖 rename 遇到竞争者创建的源硬链接时可能成功却不删除源，必须检查实际效果。
     IOException sourceError = null;
@@ -357,22 +324,20 @@ public final class FileOperations {
       io.syncDirectory(parent(dst));
       io.syncDirectory(parent(src));
     } catch (IOException e) {
-      return new MoveResult(MoveStatus.DURABILITY_UNCERTAIN, sourceError == null, e);
+      throw new IOException("rename completed; directory sync failed: " + src + " -> " + dst, e);
     }
     if (sourceError != null)
-      return new MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, false, sourceError);
-    return new MoveResult(MoveStatus.COMPLETED, true, null);
+      throw new IOException("rename completed; source remains or cannot be checked: " + src, sourceError);
   }
 
   /**
-   * 默认排他移动 source 到最终 target。
+   * 默认排他移动 source 到最终 target；正常返回表示目标就位、源已移除；POSIX 额外执行目录同步，不承诺断电持久化。
    * @param source 已存在源项，调用方须独占源树及祖先目录
    * @param target 父目录已存在的最终路径，不合并目录
-   * @return 已发布结果，调用方检查状态后决定恢复，不盲目重试
-   * @throws IOException 发布前失败，源与旧目标保持，临时产物尽力回收
+   * @throws IOException 任一阶段失败；发布前保留源和旧目标，临时项尽力回收；发布后可能已有目标或部分源残留，不能盲目重试
    */
-  public static MoveResult moveFile(Path source, Path target) throws IOException {
-    return moveFile(source, target, false);
+  public static void moveFile(Path source, Path target) throws IOException {
+    moveFile(source, target, false);
   }
 
   /**
@@ -380,16 +345,15 @@ public final class FileOperations {
    * @param source 已存在源项；调用方必须独占源树、祖先目录及目标父目录
    * @param target 最终路径，父目录必须存在；同路径/硬链接别名拒绝
    * @param overwrite false 使用内核排他重命名，true 按原生类型规则替换
-   * @return 已发布结果；目录同步失败优先报告 DURABILITY_UNCERTAIN
-   * @throws IOException 发布前错误；跨卷非端到端原子，变化检测不能替代排他访问
+   * @throws IOException 任一阶段失败；跨卷非端到端原子，发布后可能已有目标或部分源残留，不能盲目重试；变化检测不能替代排他访问
    * <p>跨卷只保留普通权限、mtime、链接文本；不保证 uid/gid、ACL、xattr、稀疏与硬链接拓扑。
-   * Windows 仅支持同卷并报告持久化不确定；非默认本地文件 provider 明确拒绝。
+   * Windows 仅支持同卷，跳过不支持的目录同步；非默认本地文件 provider 明确拒绝。
    */
-  public static MoveResult moveFile(Path source, Path target, boolean overwrite)
+  public static void moveFile(Path source, Path target, boolean overwrite)
       throws IOException {
     if (source.getFileSystem() != java.nio.file.FileSystems.getDefault()
         || target.getFileSystem() != java.nio.file.FileSystems.getDefault())
       throw new IOException("non-native filesystem unsupported");
-    return moveWith(source, target, overwrite, new MoveIo());
+    moveWith(source, target, overwrite, new MoveIo());
   }
 }

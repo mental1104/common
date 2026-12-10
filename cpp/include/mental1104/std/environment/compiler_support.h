@@ -5,8 +5,8 @@
  * @LastEditTime: 2026-01-13 11:24:25
  */
 // WALKTHROUGH: done
-#ifndef MENTAL1104_META_COMPILER_SUPPORT_H
-#define MENTAL1104_META_COMPILER_SUPPORT_H
+#ifndef MENTAL1104_STD_COMPILER_SUPPORT_H
+#define MENTAL1104_STD_COMPILER_SUPPORT_H
 
 /// @file
 /// C++ 版本、头文件可用性与生成构建配置；字符串类型由 string_view_support.h 提供。
@@ -50,4 +50,4 @@
 #include <mental1104/build_config.h>
 #endif
 
-#endif // MENTAL1104_META_COMPILER_SUPPORT_H
+#endif // MENTAL1104_STD_COMPILER_SUPPORT_H

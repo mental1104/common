@@ -13,8 +13,8 @@
 #include <utility>
 
 #include "mental1104/logging/detail/container_printer.h"
-#include "mental1104/meta/compat/format_support.h"
-#include "mental1104/meta/compat/string_view_support.h"
+#include "mental1104/std/compat/format_support.h"
+#include "mental1104/std/compat/string_view_support.h"
 
 // 使用字符串路径探测，避免 formatter 在尖括号内插入空格后误判依赖缺失。
 #if M1104_HAS_INCLUDE("spdlog/spdlog.h")

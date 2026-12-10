@@ -1,7 +1,7 @@
-#ifndef MENTAL1104_META_BARRIER_SUPPORT_H
-#define MENTAL1104_META_BARRIER_SUPPORT_H
+#ifndef MENTAL1104_STD_BARRIER_SUPPORT_H
+#define MENTAL1104_STD_BARRIER_SUPPORT_H
 
-#include "mental1104/meta/environment/compiler_support.h"
+#include "mental1104/std/environment/compiler_support.h"
 
 // 仅语言版本达到 C++20 并不能保证当前标准库已经实现 std::barrier。
 // 必须同时确认头文件可见，再通过特性测试宏判断接口版本，避免在旧版
@@ -19,4 +19,4 @@
 #define M1104_HAS_STD_BARRIER 0
 #endif
 
-#endif // MENTAL1104_META_BARRIER_SUPPORT_H
+#endif // MENTAL1104_STD_BARRIER_SUPPORT_H

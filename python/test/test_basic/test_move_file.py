@@ -9,7 +9,7 @@ from typing import Iterator
 
 import pytest
 
-from mental1104 import MoveStatus, move_file
+from mental1104 import move_file
 from mental1104.file.move import _MoveIO, _TreeCopy
 
 
@@ -35,10 +35,8 @@ class TestMoveFile:
         source, target = tmp_path / "source", tmp_path / "target"
         # 准备源资源；文件写入后关闭，避免生命周期跨越移动调用。
         source.write_bytes(b"hello")
-        result = move_file(source, target)
-        # 读取状态和实际内容；fixture 在用例结束时回收目录。
-        assert result.status is MoveStatus.COMPLETED
-        assert result.source_removed and result.error is None
+        move_file(source, target)
+        # 读取实际内容；fixture 在用例结束时回收目录。
         assert target.read_bytes() == b"hello" and not source.exists()
 
     @pytest.mark.parametrize("size", [0, 17, 2 * 1024 * 1024 + 137])
@@ -49,8 +47,8 @@ class TestMoveFile:
         source.write_bytes(data)
         source.chmod(0o640)
         os.utime(source, ns=(1_600_000_000_123456789, 1_600_000_000_123456789))
-        result = move_file(source, target)
-        assert result.status is MoveStatus.COMPLETED and not source.exists()
+        move_file(source, target)
+        assert not source.exists()
         assert target.read_bytes() == data
         assert stat.S_IMODE(target.stat().st_mode) == 0o640
         assert target.stat().st_mtime_ns == 1_600_000_000_123456789
@@ -62,15 +60,15 @@ class TestMoveFile:
         (source / "data").write_bytes(b"tree")
         os.link(source / "data", source / "alias")
         (source / "dangling").symlink_to("missing")
-        result = move_file(source, target)
-        assert result.status is MoveStatus.COMPLETED and not source.exists()
+        move_file(source, target)
+        assert not source.exists()
         assert (target / "empty").is_dir()
         assert (target / "data").read_bytes() == b"tree"
         assert (target / "alias").read_bytes() == b"tree"
         assert os.readlink(target / "dangling") == "missing"
         link = tmp_path / "root-link"
         link.symlink_to("missing-root")
-        assert move_file(link, destination / "moved-link").status is MoveStatus.COMPLETED
+        move_file(link, destination / "moved-link")
         assert os.readlink(destination / "moved-link") == "missing-root"
 
     def test_conflict_and_overwrite(self, tmp_path: Path, destination: Path) -> None:
@@ -81,7 +79,7 @@ class TestMoveFile:
         with pytest.raises(OSError):
             move_file(source, target)
         assert source.read_bytes() == b"new" and target.is_symlink()
-        assert move_file(source, target, overwrite=True).status is MoveStatus.COMPLETED
+        move_file(source, target, overwrite=True)
         assert target.read_bytes() == b"new" and not target.is_symlink()
 
     def test_directory_conflict(self, tmp_path: Path, destination: Path) -> None:
@@ -98,7 +96,7 @@ class TestMoveFile:
         assert not list(destination.glob(".move-*"))
         assert (source / "new").read_bytes() == b"new" and (target / "old").read_bytes() == b"old"
         (target / "old").unlink()
-        assert move_file(source, target, overwrite=True).status is MoveStatus.COMPLETED
+        move_file(source, target, overwrite=True)
 
     def test_aliases_special_and_missing(self, tmp_path: Path) -> None:
         """tmp_path 中同路径/硬链接/目录后代/特殊文件和缺失父目录全部安全拒绝。"""
@@ -191,14 +189,11 @@ class TestMoveFile:
             assert source.exists()
             assert target.read_bytes() == b"competitor" if phase == "race" else not target.exists()
         else:
-            result = move_file(source, target)
-            assert result.status is (
-                MoveStatus.PUBLISHED_SOURCE_REMAINS
-                if phase == "delete"
-                else MoveStatus.DURABILITY_UNCERTAIN
-            )
-            assert result.source_removed is (phase == "source-sync")
-            assert target.read_bytes() == b"original" and result.error is not None
+            with pytest.raises(OSError, match="target published") as failure:
+                move_file(source, target)
+            assert failure.value.errno == (errno.EACCES if phase == "delete" else errno.EIO)
+            assert source.exists() is (phase != "source-sync")
+            assert target.read_bytes() == b"original"
         assert not list(tmp_path.glob(".move-*"))
 
     @pytest.mark.parametrize("phase", ["alias-race", "sync"])
@@ -223,13 +218,10 @@ class TestMoveFile:
         monkeypatch.setattr(_MoveIO, "rename", rename)
         if phase == "sync":
             monkeypatch.setattr(_MoveIO, "sync_dir", sync)
-        result = move_file(source, target, overwrite=True)
-        assert result.status is (
-            MoveStatus.PUBLISHED_SOURCE_REMAINS
-            if phase == "alias-race"
-            else MoveStatus.DURABILITY_UNCERTAIN
-        )
-        assert result.source_removed is (phase == "sync")
+        with pytest.raises(OSError, match="rename completed") as failure:
+            move_file(source, target, overwrite=True)
+        assert failure.value.errno == (errno.EBUSY if phase == "alias-race" else errno.EIO)
+        assert source.exists() is (phase == "alias-race")
         assert target.read_bytes() == b"safe"
 
     def test_partial_directory_cleanup(
@@ -259,7 +251,23 @@ class TestMoveFile:
 
         monkeypatch.setattr(_MoveIO, "rename", rename)
         monkeypatch.setattr(_MoveIO, "remove", partial_remove)
-        result = move_file(source, target)
-        assert result.status is MoveStatus.PUBLISHED_SOURCE_REMAINS and not result.source_removed
+        with pytest.raises(OSError, match="source cleanup failed"):
+            move_file(source, target)
         assert (target / "a").read_bytes() == b"a" and (target / "b").read_bytes() == b"b"
         assert len(list(source.iterdir())) == 1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native same-volume behavior")
+class TestWindowsMoveFile:
+    """在 Windows 验证共用流程成功返回、冲突保护和显式覆盖，无链接创建权限要求。"""
+
+    def test_same_volume_move_and_conflict(self, tmp_path: Path) -> None:
+        """在 tmp_path 准备两端，默认冲突保留原内容，显式覆盖后源消失；fixture 自动回收。"""
+        source, target = tmp_path / "source", tmp_path / "target"
+        source.write_bytes(b"new")
+        target.write_bytes(b"old")
+        with pytest.raises(OSError):
+            move_file(source, target)
+        assert source.read_bytes() == b"new" and target.read_bytes() == b"old"
+        move_file(source, target, overwrite=True)
+        assert not source.exists() and target.read_bytes() == b"new"

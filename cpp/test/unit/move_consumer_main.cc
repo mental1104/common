@@ -13,10 +13,10 @@ int main() {
         output << "hello";
         if (!output.good()) return 1;
     }
-    const auto result = mental1104::file::move_file(source, target);
-    // 核对公开结果的跨翻译单元布局、目标内容及源消失，再释放目标文件。
+    mental1104::file::move_file(source, target);
+    // 核对跨翻译单元消费、目标内容及源消失，再释放目标文件。
     std::ifstream old(source, std::ios::binary);
-    const bool okay = !old.good() && verify_move_consumer(result, target);
+    const bool okay = !old.good() && verify_move_consumer(target);
     old.close();
     return std::remove(target.c_str()) == 0 && okay ? 0 : 1;
 }

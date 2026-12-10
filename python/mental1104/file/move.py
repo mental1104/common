@@ -9,26 +9,8 @@ import stat
 import sys
 import tempfile
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 from typing import Optional, Union
-
-
-class MoveStatus(Enum):
-    """发布后的最终状态；持久化不确定时通过 source_removed 判断源清理情况。"""
-
-    COMPLETED = "completed"
-    PUBLISHED_SOURCE_REMAINS = "published_source_remains"
-    DURABILITY_UNCERTAIN = "durability_uncertain"
-
-
-@dataclass(frozen=True)
-class MoveResult:
-    """已发布结果：status 为阶段状态，source_removed 表示源已删除，error 为失败原因。"""
-
-    status: MoveStatus
-    source_removed: bool
-    error: Optional[OSError] = None
 
 
 @dataclass(frozen=True)
@@ -77,7 +59,9 @@ class _MoveIO:
 
     @staticmethod
     def sync_dir(path: Path) -> None:
-        """同步 path 的目录项；无法确认持久化时抛 OSError。"""
+        """POSIX 同步 path 目录，错误外传；Windows 跳过不支持的目录同步，不承诺断电持久化。"""
+        if os.name == "nt":
+            return
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
             os.fsync(fd)
@@ -186,12 +170,14 @@ class _TreeCopy:
         for entry in self.entries:
             self.unchanged(entry.path, entry.info)
 
-    def remove_source(self) -> MoveResult:
-        """后序删除并同步清单，返回发布后状态；不递归删除未知新增项。"""
+    def remove_source(self) -> None:
+        """后序删除并同步清单；失败抛 OSError，保留目标和剩余源，不删除未知新增项。"""
         try:
             self.verify()
         except OSError as error:
-            return MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, False, error)
+            raise OSError(
+                error.errno, "target published; source cleanup failed", str(self.entries[0].path)
+            ) from error
         for entry in reversed(self.entries):
             try:
                 directory = stat.S_ISDIR(entry.info.st_mode)
@@ -199,17 +185,22 @@ class _TreeCopy:
                 self.unchanged(entry.path, entry.info, identity_only=True)
                 _MoveIO.remove(entry.path, directory)
             except OSError as error:
-                return MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, False, error)
+                raise OSError(
+                    error.errno, "target published; source cleanup failed", str(entry.path)
+                ) from error
             try:
                 _MoveIO.sync_dir(entry.path.parent)
             except OSError as error:
-                return MoveResult(MoveStatus.DURABILITY_UNCERTAIN, entry is self.entries[0], error)
-        return MoveResult(MoveStatus.COMPLETED, True)
+                raise OSError(
+                    error.errno,
+                    "target published; sync after source removal failed",
+                    str(entry.path),
+                ) from error
 
 
 def move_file(
     source: Union[str, Path], target: Union[str, Path], *, overwrite: bool = False
-) -> MoveResult:
+) -> None:
     """移动普通文件、目录或链接，target 始终是最终路径，不合并目录。
 
     Args:
@@ -217,13 +208,14 @@ def move_file(
         target: 最终路径，父目录必须存在；同路径、硬链接别名、源目录的后代均拒绝。
         overwrite: 默认 False，原子拒绝已存在的目标；True 按原生 rename 类型规则替换。
     Returns:
-        已发布的 MoveResult。持久化失败优先报告 DURABILITY_UNCERTAIN；此时不继续删除源。
+        None；目标就位、源已移除；POSIX 额外执行目录同步，不承诺断电持久化。
     Raises:
-        OSError: 发布前失败，源与旧目标保持；临时项尽力清理。特殊文件/不支持的平台明确拒绝。
+        OSError: 任一阶段失败；发布前保留源和旧目标，临时项尽力清理。
+            发布后可能已有目标或部分源残留；异常包含阶段与路径，不能盲目重试。
 
     跨卷非端到端原子；只保留普通 rwx 权限、mtime 和链接文本，不保证 uid/gid、ACL、
-    xattr、稀疏布局及硬链接拓扑。发布后不得盲目重试，应先检查结果及两端路径。
-    Windows 仅支持同卷，目录同步不能确认时返回持久化不确定。
+    xattr、稀疏布局及硬链接拓扑。发布后不得盲目重试，应先检查两端路径。
+    Windows 仅支持同卷，跳过不支持的目录同步。
     """
     src, dst = Path(source).absolute(), Path(target).absolute()
     before = src.lstat()
@@ -263,10 +255,16 @@ def move_file(
             _MoveIO.sync_dir(dst.parent)
             _MoveIO.sync_dir(src.parent)
         except OSError as error:
-            return MoveResult(MoveStatus.DURABILITY_UNCERTAIN, source_error is None, error)
+            raise OSError(
+                error.errno, "rename completed; directory sync failed", str(src), None, str(dst)
+            ) from error
         if source_error is not None:
-            return MoveResult(MoveStatus.PUBLISHED_SOURCE_REMAINS, False, source_error)
-        return MoveResult(MoveStatus.COMPLETED, True)
+            raise OSError(
+                source_error.errno,
+                "rename completed; source remains or cannot be checked",
+                str(src),
+            ) from source_error
+        return
 
     if os.name == "nt":
         raise OSError(errno.ENOTSUP, "cross-volume move unsupported on Windows")
@@ -284,11 +282,13 @@ def move_file(
             stage.rmdir()
             _MoveIO.sync_dir(dst.parent)
         except OSError as error:
-            return MoveResult(MoveStatus.DURABILITY_UNCERTAIN, False, error)
-        return tree.remove_source()
+            raise OSError(
+                error.errno, "target published; directory sync failed", str(dst)
+            ) from error
+        tree.remove_source()
     finally:
         # 发布前失败也只回收本次私有区域；不触碰旧目标和源。
         _MoveIO.discard(stage)
 
 
-__all__ = ["MoveResult", "MoveStatus", "move_file"]
+__all__ = ["move_file"]

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/file/move_io.h"
+#include "mental1104/c_api_raii.h"
 #include "mental1104/file/move.h"
 
 #if !defined(_WIN32)
@@ -17,7 +17,6 @@
 
 namespace {
 using mental1104::file::move_file;
-using mental1104::file::MoveStatus;
 
 /// 尽力删除 path 的测试资源，不跟随链接，不传播异常。
 void erase_tree(const std::string& path) {
@@ -92,11 +91,8 @@ TEST(MoveFile, MinimalCompleteUsage) {
         output << "hello";
         ASSERT_TRUE(output.good());
     }
-    const auto result = move_file(source, target);
-    // 同时断言返回状态和实际路径，离开作用域自动清理测试文件。
-    EXPECT_EQ(result.status, MoveStatus::Completed);
-    EXPECT_TRUE(result.source_removed);
-    EXPECT_FALSE(result.error);
+    move_file(source, target);
+    // 断言实际内容和源路径，离开作用域自动清理测试文件。
     EXPECT_EQ(read_file(target), "hello");
     EXPECT_FALSE(exists(source));
 }
@@ -122,12 +118,13 @@ TEST_P(MoveFileVolumes, FilesTreesAndMetadata) {
         const timespec times[] = {
             {1600000000, 123456789}, {1600000000, 123456789}};
         ASSERT_EQ(::utimensat(AT_FDCWD, source.c_str(), times, 0), 0);
-        EXPECT_EQ(move_file(source, target).status, MoveStatus::Completed);
+        ASSERT_NO_THROW(move_file(source, target));
         EXPECT_EQ(read_file(target), data);
         EXPECT_FALSE(exists(source));
         struct stat info;
         ASSERT_EQ(::stat(target.c_str(), &info), 0);
-        EXPECT_EQ(info.st_mode & 0777, 0640);
+        EXPECT_EQ(static_cast<mode_t>(info.st_mode & 0777),
+            static_cast<mode_t>(0640));
 #if defined(__APPLE__)
         EXPECT_EQ(info.st_mtimespec.tv_nsec, 123456789);
 #else
@@ -143,7 +140,7 @@ TEST_P(MoveFileVolumes, FilesTreesAndMetadata) {
     ASSERT_EQ(
         ::link((source + "/data").c_str(), (source + "/alias").c_str()), 0);
     ASSERT_EQ(::symlink("missing", (source + "/link").c_str()), 0);
-    EXPECT_EQ(move_file(source, target).status, MoveStatus::Completed);
+    ASSERT_NO_THROW(move_file(source, target));
     EXPECT_EQ(read_file(target + "/data"), "tree");
     EXPECT_EQ(read_file(target + "/alias"), "tree");
     EXPECT_TRUE(exists(target + "/empty"));
@@ -152,9 +149,8 @@ TEST_P(MoveFileVolumes, FilesTreesAndMetadata) {
     ASSERT_GT(n, 0);
     EXPECT_EQ(std::string(link, static_cast<std::size_t>(n)), "missing");
     ASSERT_EQ(::symlink("missing-root", (root.path + "/root-link").c_str()), 0);
-    EXPECT_EQ(
-        move_file(root.path + "/root-link", dest.path + "/moved-link").status,
-        MoveStatus::Completed);
+    ASSERT_NO_THROW(
+        move_file(root.path + "/root-link", dest.path + "/moved-link"));
 }
 
 /// 默认不覆盖，显式覆盖按原生类型规则工作；非空目录不合并，空目录可替换。
@@ -168,7 +164,7 @@ TEST_P(MoveFileVolumes, ConflictAndOverwrite) {
     ASSERT_EQ(::symlink("missing", target.c_str()), 0);
     EXPECT_THROW(move_file(source, target), std::system_error);
     EXPECT_EQ(read_file(source), "new");
-    EXPECT_EQ(move_file(source, target, true).status, MoveStatus::Completed);
+    ASSERT_NO_THROW(move_file(source, target, true));
     EXPECT_EQ(read_file(target), "new");
     ASSERT_EQ(::unlink(target.c_str()), 0);
     ASSERT_EQ(::mkdir(source.c_str(), 0700), 0);
@@ -180,7 +176,7 @@ TEST_P(MoveFileVolumes, ConflictAndOverwrite) {
     ASSERT_EQ(::chmod(source.c_str(), 0700), 0);
     EXPECT_EQ(read_file(target + "/old"), "old");
     ASSERT_EQ(::unlink((target + "/old").c_str()), 0);
-    EXPECT_EQ(move_file(source, target, true).status, MoveStatus::Completed);
+    ASSERT_NO_THROW(move_file(source, target, true));
 }
 INSTANTIATE_TEST_SUITE_P(
     SameAndRealCrossVolume, MoveFileVolumes, testing::Bool());
@@ -205,162 +201,210 @@ TEST(MoveFile, RejectsAliasesSpecialAndMissing) {
 }
 
 namespace {
-/// 故障仅属于单个场景；复用真实 I/O，其余状态不共享。
-class FaultIO : public mental1104::file::detail::MoveIO {
-public:
-    /// source 为测试源，phase 为本次注入阶段。
-    FaultIO(std::string source, std::string phase)
-        : source_(std::move(source)), phase_(std::move(phase)) {}
-    /// src/dst 原子命名；首次模拟跨卷，overwrite 原样传给真实内核调用。
-    int rename(const std::string& src, const std::string& dst,
-        bool overwrite) const override {
-        if (this->phase_ == "alias-race") {
-            if (::link(src.c_str(), dst.c_str()) != 0) return -1;
-            return MoveIO::rename(src, dst, overwrite);
-        }
-        if (this->phase_ == "native-sync")
-            return MoveIO::rename(src, dst, overwrite);
-        if (src == this->source_) {
-            errno = this->phase_ == "rename-denied" ? EACCES : EXDEV;
-            return -1;
-        }
-        if (this->phase_ == "race") write_file(dst, "competitor");
-        const int result = MoveIO::rename(src, dst, overwrite);
-        this->published_ = result == 0;
-        return result;
-    }
-    /// 按阶段拒绝 path 同步，其余保留真实 fsync；返回错误码。
-    std::error_code sync_directory(const std::string& path) const override {
-        if (this->phase_ == "native-sync")
-            return std::error_code(EIO, std::generic_category());
-        if (this->published_ &&
-            (this->phase_ == "publish-sync" ||
-                (this->phase_ == "source-sync" && !exists(this->source_))))
-            return std::error_code(EIO, std::generic_category());
-        return MoveIO::sync_directory(path);
-    }
-    /// 删除 source，directory 决定类型；delete 阶段返回权限错误。
-    int remove(const std::string& source, bool directory) const override {
-        if (this->phase_ == "delete") {
-            errno = EACCES;
-            return -1;
-        }
-        return MoveIO::remove(source, directory);
-    }
-    /// input/output 为借用描述符，expected
-    /// 为原始长度；模拟写满、中断或复制后源变化。
-    void copy(int input, int output, std::uint64_t expected) const override {
-        if (this->phase_ == "copy" || this->phase_ == "interrupt") {
-            ASSERT_EQ(::write(output, "partial", 7), 7);
-            throw std::system_error(this->phase_ == "copy" ? ENOSPC : EINTR,
-                std::generic_category(), "injected copy failure");
-        }
-        MoveIO::copy(input, output, expected);
-        if (this->phase_ == "change")
-            write_file(this->source_, "modified-source");
-    }
-
-private:
-    std::string source_, phase_;
-    mutable bool published_ = false;
-};
-}  // namespace
-
-/// 覆盖复制、发布竞争、源变化、删除和发布前后同步失败，不能把已发布误报为未发布。
-TEST(MoveFile, InjectedFailureBoundaries) {
-    for (const std::string phase :
-        {"copy", "interrupt", "race", "change", "delete", "publish-sync",
-            "source-sync", "rename-denied", "alias-race", "native-sync"}) {
-        TempDirectory root;
-        const auto source = root.path + "/source",
-                   target = root.path + "/target";
-        write_file(source, "original");
-        FaultIO io(source, phase);
-        if (phase == "copy" || phase == "interrupt" || phase == "race" ||
-            phase == "change" || phase == "rename-denied") {
-            EXPECT_THROW(mental1104::file::detail::move_with_io(
-                             source, target, false, io),
-                std::system_error);
-            EXPECT_TRUE(exists(source));
-            if (phase == "race")
-                EXPECT_EQ(read_file(target), "competitor");
-            else
-                EXPECT_FALSE(exists(target));
-        } else {
-            const auto result = mental1104::file::detail::move_with_io(
-                source, target, phase == "alias-race", io);
-            EXPECT_EQ(result.status, phase == "delete" || phase == "alias-race"
-                                         ? MoveStatus::PublishedSourceRemains
-                                         : MoveStatus::DurabilityUncertain);
-            EXPECT_EQ(result.source_removed,
-                phase == "source-sync" || phase == "native-sync");
-            EXPECT_TRUE(result.error);
-            EXPECT_EQ(read_file(target), "original");
-        }
+/// 断言 directory 没有遗留本次临时容器，目录流在所有断言路径自动关闭。
+void expect_no_staging_entries(const std::string& directory) {
+    DIR* stream = ::opendir(directory.c_str());
+    ASSERT_NE(stream, nullptr);
+    const auto guard =
+        mental1104::make_scope_exit([stream]() { ::closedir(stream); });
+    while (const dirent* entry = ::readdir(stream)) {
+        EXPECT_NE(std::string(entry->d_name).compare(0, 6, ".move-"), 0);
     }
 }
-/// 删除第一个子项后第二次失败，验证目标完整且源树只清理一部分。
-TEST(MoveFile, PartialDirectoryCleanup) {
-    /// 本次源根及删除计数仅属于一个场景，不与其他测试共享。
-    class PartialIO : public mental1104::file::detail::MoveIO {
-    public:
-        /// 接收 source 根路径，作为首次 EXDEV 注入条件。
-        explicit PartialIO(std::string source) : source_(std::move(source)) {}
-        /// src 为源根时模拟跨卷，其他 dst/overwrite 使用真实原子命名。
-        int rename(const std::string& src, const std::string& dst,
-            bool overwrite) const override {
-            if (src == this->source_) {
-                errno = EXDEV;
-                return -1;
-            }
-            return MoveIO::rename(src, dst, overwrite);
-        }
-        /// source 的第一项按 directory 类型真实删除，第二次返回权限错误。
-        int remove(const std::string& source, bool directory) const override {
-            if (++this->count_ == 2) {
-                errno = EACCES;
-                return -1;
-            }
-            return MoveIO::remove(source, directory);
-        }
+}  // namespace
 
-    private:
-        std::string source_;
-        mutable unsigned count_ = 0;
-    };
+/// 非法路径和缺失源通过公开入口拒绝，原有源与目标内容保持不变。
+TEST(MoveFile, InvalidPathsPreserveEntries) {
     TempDirectory root;
-    const auto source = root.path + "/tree", target = root.path + "/target";
+    const auto source = root.path + "/source", target = root.path + "/target";
+    write_file(source, "source");
+    write_file(target, "target");
+    for (const std::string& invalid : {std::string(),
+             target + std::string("\0suffix", 7), root.path + "/."}) {
+        EXPECT_THROW(move_file(source, invalid, true), std::system_error);
+    }
+    EXPECT_THROW(
+        move_file(root.path + "/missing", target, true), std::system_error);
+    EXPECT_EQ(read_file(source), "source");
+    EXPECT_EQ(read_file(target), "target");
+}
+
+/// 真实跨卷复制遇到不支持的子项时，源树和旧目标完整保留，私有临时副本回收。
+TEST(MoveFile, CrossFilesystemCopyFailurePreservesEntries) {
+    TempDirectory root;
+    if (!second_filesystem(root.path))
+        GTEST_SKIP() << "second filesystem unavailable";
+    TempDirectory dest("/dev/shm");
+    const auto source = root.path + "/source", target = dest.path + "/target";
     ASSERT_EQ(::mkdir(source.c_str(), 0700), 0);
-    write_file(source + "/a", "a");
-    write_file(source + "/b", "b");
-    const auto result = mental1104::file::detail::move_with_io(
-        source, target, false, PartialIO(source));
-    EXPECT_EQ(result.status, MoveStatus::PublishedSourceRemains);
-    EXPECT_FALSE(result.source_removed);
-    EXPECT_EQ(read_file(target + "/a"), "a");
-    EXPECT_EQ(read_file(target + "/b"), "b");
-    EXPECT_NE(exists(source + "/a"), exists(source + "/b"));
+    write_file(source + "/a", "copied before failure");
+    ASSERT_EQ(::mkfifo((source + "/z-fifo").c_str(), 0600), 0);
+    write_file(target, "old target");
+    try {
+        move_file(source, target, true);
+        FAIL() << "unsupported source entry accepted";
+    } catch (const std::system_error& error) {
+        EXPECT_EQ(error.code(),
+            std::make_error_code(std::errc::operation_not_supported));
+    }
+    EXPECT_EQ(read_file(source + "/a"), "copied before failure");
+    EXPECT_TRUE(exists(source + "/z-fifo"));
+    EXPECT_EQ(read_file(target), "old target");
+    expect_no_staging_entries(dest.path);
 }
 #else
 #include <windows.h>
-/// Windows 同卷最小用法：创建源、原生移动、检查持久化受限结果并释放资源。
-TEST(MoveFile, MinimalCompleteUsage) {
-    char folder[MAX_PATH], source[MAX_PATH];
-    ASSERT_GT(GetTempPathA(MAX_PATH, folder), 0u);
-    ASSERT_NE(GetTempFileNameA(folder, "m11", 0, source), 0u);
-    const std::string target = std::string(source) + "-target";
-    {
-        std::ofstream output(source);
-        output << "hello";
+namespace {
+/// 将 path 转成公开接口约定的 UTF-8 路径；失败抛保留系统原因的异常。
+std::string utf8_path(const std::wstring& path) {
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        path.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size == 0)
+        throw std::system_error(
+            GetLastError(), std::system_category(), "encode test path");
+    std::vector<char> buffer(static_cast<std::size_t>(size));
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.c_str(), -1,
+            buffer.data(), size, nullptr, nullptr) == 0) {
+        throw std::system_error(
+            GetLastError(), std::system_category(), "encode test path");
     }
-    const auto result = mental1104::file::move_file(source, target);
-    EXPECT_EQ(result.status, mental1104::file::MoveStatus::DurabilityUncertain);
-    EXPECT_TRUE(result.source_removed);
-    std::ifstream input(target);
-    std::string content;
-    input >> content;
-    EXPECT_EQ(content, "hello");
-    input.close();
-    DeleteFileA(target.c_str());
+    return std::string(buffer.data());
+}
+
+/// 将测试 data 写入宽字符 path，句柄只由本函数拥有，所有异常路径均关闭。
+void write_windows_file(const std::wstring& path, const std::string& data) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        throw std::system_error(
+            GetLastError(), std::system_category(), "create test file");
+    const auto guard =
+        mental1104::make_scope_exit([handle]() { CloseHandle(handle); });
+    DWORD written = 0;
+    if (!WriteFile(handle, data.data(), static_cast<DWORD>(data.size()),
+            &written, nullptr)) {
+        throw std::system_error(
+            GetLastError(), std::system_category(), "write test file");
+    }
+    ASSERT_EQ(written, data.size());
+}
+
+/// 读取宽字符 path 的全部测试内容，返回拥有的字符串；句柄退出时关闭。
+std::string read_windows_file(const std::wstring& path) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        throw std::system_error(
+            GetLastError(), std::system_category(), "open test file");
+    const auto guard =
+        mental1104::make_scope_exit([handle]() { CloseHandle(handle); });
+    std::string data;
+    char buffer[64];
+    for (;;) {
+        DWORD count = 0;
+        if (!ReadFile(handle, buffer, static_cast<DWORD>(sizeof(buffer)),
+                &count, nullptr)) {
+            throw std::system_error(
+                GetLastError(), std::system_category(), "read test file");
+        }
+        if (count == 0) return data;
+        data.append(buffer, count);
+    }
+}
+
+/// 拥有 Windows 同卷测试文件；原生验证使用宽路径，公开调用统一使用 UTF-8。
+class WindowsMoveFile : public testing::Test {
+protected:
+    std::string source, target;
+    std::wstring source_wide, target_wide;
+    /// 系统分配临时文件名，不依赖当前 ANSI 代码页或固定 ASCII 用户目录。
+    void SetUp() override {
+        wchar_t folder[MAX_PATH], file[MAX_PATH];
+        const DWORD length = GetTempPathW(MAX_PATH, folder);
+        ASSERT_GT(length, 0u);
+        ASSERT_LT(length, static_cast<DWORD>(MAX_PATH));
+        ASSERT_NE(GetTempFileNameW(folder, L"m11", 0, file), 0u);
+        this->source_wide = file;
+        this->target_wide = this->source_wide + L"-target";
+        this->source = utf8_path(this->source_wide);
+        this->target = utf8_path(this->target_wide);
+    }
+    /// 回收本场景拥有的文件或空目录，断言失败同样执行，不递归删除外部内容。
+    void TearDown() override {
+        DeleteFileW(this->source_wide.c_str());
+        DeleteFileW(this->target_wide.c_str());
+        RemoveDirectoryW(this->source_wide.c_str());
+        RemoveDirectoryW(this->target_wide.c_str());
+    }
+};
+}  // namespace
+
+/// Windows 最小完整用法：写入并关闭源、公开移动、读目标和确认源消失；fixture
+/// 回收目标。
+TEST_F(WindowsMoveFile, MinimalCompleteUsage) {
+    write_windows_file(this->source_wide, "hello");
+    mental1104::file::move_file(this->source, this->target);
+    EXPECT_EQ(
+        GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
+    EXPECT_EQ(read_windows_file(this->target_wide), "hello");
+}
+
+/// 默认拒绝覆盖及同路径别名，显式覆盖才替换目标，源路径随后消失。
+TEST_F(WindowsMoveFile, ConflictsAndOverwrite) {
+    write_windows_file(this->source_wide, "new");
+    write_windows_file(this->target_wide, "old");
+    EXPECT_THROW(mental1104::file::move_file(this->source, this->target),
+        std::system_error);
+    EXPECT_THROW(mental1104::file::move_file(this->source, this->source, true),
+        std::system_error);
+    EXPECT_EQ(read_windows_file(this->source_wide), "new");
+    EXPECT_EQ(read_windows_file(this->target_wide), "old");
+    mental1104::file::move_file(this->source, this->target, true);
+    EXPECT_EQ(read_windows_file(this->target_wide), "new");
+    EXPECT_EQ(
+        GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
+}
+
+/// 非 ASCII 目标始终走公开 UTF-8 接口，并由独立宽字符调用核验真实产物。
+TEST_F(WindowsMoveFile, UnicodeTarget) {
+    this->target_wide += L"-\u79fb\u52a8\u7ed3\u679c";
+    this->target = utf8_path(this->target_wide);
+    write_windows_file(this->source_wide, "unicode target");
+    mental1104::file::move_file(this->source, this->target);
+    EXPECT_EQ(read_windows_file(this->target_wide), "unicode target");
+    EXPECT_EQ(
+        GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
+}
+
+/// 真实文件句柄禁止删除共享时，公开移动保留 Win32 错误及源文件。
+TEST_F(WindowsMoveFile, LockedSourcePreservesEntries) {
+    const HANDLE locked = CreateFileW(this->source_wide.c_str(), GENERIC_READ,
+        FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(locked, INVALID_HANDLE_VALUE);
+    const auto guard =
+        mental1104::make_scope_exit([locked]() { CloseHandle(locked); });
+    try {
+        mental1104::file::move_file(this->source, this->target);
+        FAIL() << "locked source moved";
+    } catch (const std::system_error& error) {
+        EXPECT_EQ(error.code(),
+            std::error_code(ERROR_SHARING_VIOLATION, std::system_category()));
+    }
+    EXPECT_NE(
+        GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
+    EXPECT_EQ(
+        GetFileAttributesW(this->target_wide.c_str()), INVALID_FILE_ATTRIBUTES);
+}
+
+/// 移入自身后代由 Windows 原子命名拒绝，失败不会移除源目录。
+TEST_F(WindowsMoveFile, RejectsDirectoryDescendant) {
+    ASSERT_TRUE(DeleteFileW(this->source_wide.c_str()));
+    ASSERT_TRUE(CreateDirectoryW(this->source_wide.c_str(), nullptr));
+    EXPECT_THROW(
+        mental1104::file::move_file(this->source, this->source + "\\child"),
+        std::system_error);
+    const DWORD attributes = GetFileAttributesW(this->source_wide.c_str());
+    ASSERT_NE(attributes, INVALID_FILE_ATTRIBUTES);
+    EXPECT_NE(attributes & FILE_ATTRIBUTE_DIRECTORY, 0u);
 }
 #endif

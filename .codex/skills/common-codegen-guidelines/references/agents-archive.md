@@ -191,7 +191,7 @@ This file captures recent work plus portability guidance, grouped by language.
 ### Portability Guidance
 
 #### Cross-standard (C++11/14/17/20/23)
-- Use feature macros from `cpp/include/mental1104/meta/compiler_support.h`:
+- Use feature macros from `cpp/include/mental1104/std/environment/compiler_support.h`:
   `M1104_HAS_CXX11/14/17/20/23`, `M1104_HAS_INCLUDE`, `M1104_HAS_STRING_VIEW`.
 - Prefer `mental1104::string_view` in public APIs; it aliases to `std::string_view` on C++17+ and to `std::string` on C++11/14.
 - Avoid C++17-only features (e.g., `std::variant`, `std::optional`, inline variables, `if constexpr`) unless guarded with the macros above.

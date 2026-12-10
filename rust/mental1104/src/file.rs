@@ -5,28 +5,6 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// 已发布的最终状态；持久化不确定时另查 source_removed。
-#[derive(Debug, PartialEq, Eq)]
-pub enum MoveStatus {
-    /// 源已清理且必要的目录同步成功。
-    Completed,
-    /// 目标已发布，但源可能只完成部分清理。
-    PublishedSourceRemains,
-    /// 命名成功，但目录持久化无法确认。
-    DurabilityUncertain,
-}
-
-/// 已发布结果；error 为空仅表示完成，发布前错误由外层 io::Result 表达。
-#[derive(Debug)]
-pub struct MoveResult {
-    /// 最终阶段，持久化失败优先报告。
-    pub status: MoveStatus,
-    /// 源根目录项是否已删除。
-    pub source_removed: bool,
-    /// 部分成功时的错误原因。
-    pub error: Option<io::Error>,
-}
-
 /// 一个源路径及其不跟随链接的快照，不承担文件资源所有权。
 struct Entry {
     path: PathBuf,
@@ -163,9 +141,17 @@ trait MoveIo {
     fn rename(&self, source: &Path, target: &Path, overwrite: bool) -> io::Result<()> {
         native_rename(source, target, overwrite)
     }
-    /// 同步 path 目录，无法确认持久化时返回错误。
+    /// POSIX 同步 path 目录并外传真实错误；Windows 跳过不支持的同步，不承诺断电持久化。
     fn sync_dir(&self, path: &Path) -> io::Result<()> {
-        File::open(path)?.sync_all()
+        #[cfg(windows)]
+        {
+            let _ = path;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            File::open(path)?.sync_all()
+        }
     }
     /// 删除 entry 代表的一项，不递归删除未知项；失败返回系统错误。
     fn remove(&self, entry: &Entry) -> io::Result<()> {
@@ -423,33 +409,69 @@ fn windows_identity(path: &Path) -> io::Result<(u32, u32, u32)> {
     ))
 }
 
+/// 私有失败上下文；仅作为 io::Error 的原因，保存阶段、路径及原始系统错误。
+#[derive(Debug)]
+struct MoveFailure {
+    phase: &'static str,
+    path: PathBuf,
+    cause: io::Error,
+}
+
+impl std::fmt::Display for MoveFailure {
+    /// 将本次失败写入 formatter；包含阶段、路径与底层错误，不改变文件状态。
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{}: {}: {}",
+            self.phase,
+            self.path.display(),
+            self.cause
+        )
+    }
+}
+
+impl std::error::Error for MoveFailure {
+    /// 借用底层错误供调用者追溯 errno，生命周期不超过本对象。
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+
+/// 为 error 添加 phase 阶段与 path 路径，返回同类 I/O 错误；保留原始错误链。
+fn published_error(error: io::Error, phase: &'static str, path: &Path) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        MoveFailure {
+            phase,
+            path: path.to_path_buf(),
+            cause: error,
+        },
+    )
+}
+
 /// 移动 source 到最终 target；overwrite 默认为调用方显式传 false，true 按原生规则替换。
 ///
 /// # Arguments
 /// source 是已存在普通文件/目录/链接；target 的父目录必须存在，不合并目录。
 /// 调用方必须独占源树、祖先目录及目标父目录；同路径和硬链接别名拒绝。
 /// # Returns
-/// 已发布的 MoveResult，目录同步失败优先报告 DurabilityUncertain；发布后不能盲目重试。
+/// Ok(()) 表示目标已就位、源已移除；POSIX 额外执行目录同步，不承诺断电持久化。
 /// # Errors
-/// 发布前返回 io::Error，源及旧目标保持，临时产物尽力清理。只有 EXDEV 才复制降级。
+/// 任何阶段失败返回 io::Error；发布前保留源及旧目标，临时产物尽力清理。
+/// 发布后失败可能已有目标或部分源残留，错误包含阶段和路径，不能盲目重试。只有 EXDEV 才复制降级。
 /// 跨卷非端到端原子；仅保留普通 rwx、mtime、链接文本，不保证 uid/gid、ACL、xattr、
-/// 稀疏布局、硬链接拓扑或并发写入安全。Windows 仅支持同卷，目录同步可能不支持。
+/// 稀疏布局、硬链接拓扑或并发写入安全。Windows 仅支持同卷，跳过不支持的目录同步。
 pub fn move_file(
     source: impl AsRef<Path>,
     target: impl AsRef<Path>,
     overwrite: bool,
-) -> io::Result<MoveResult> {
+) -> io::Result<()> {
     move_with(source.as_ref(), target.as_ref(), overwrite, &NativeIo)
 }
 
 /// 用 ops 执行 source 到 target 的阶段协议；overwrite 控制最终排他发布。
-/// 发布前错误外传，发布后仅返回 MoveResult，保证调用者能判断目标已经可见。
-fn move_with(
-    source: &Path,
-    target: &Path,
-    overwrite: bool,
-    ops: &impl MoveIo,
-) -> io::Result<MoveResult> {
+/// 任一阶段错误外传，发布后附加阶段和路径；不回滚已发布目标。
+fn move_with(source: &Path, target: &Path, overwrite: bool, ops: &impl MoveIo) -> io::Result<()> {
     let source = valid_path(source)?;
     let target = valid_path(target)?;
     let info = fs::symlink_metadata(source)?;
@@ -487,22 +509,19 @@ fn move_with(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => Some(e),
             };
-            let removed = source_error.is_none();
-            let error = ops
-                .sync_dir(parent(target))
+            ops.sync_dir(parent(target))
                 .and_then(|()| ops.sync_dir(parent(source)))
-                .err();
-            return Ok(MoveResult {
-                status: if error.is_some() {
-                    MoveStatus::DurabilityUncertain
-                } else if removed {
-                    MoveStatus::Completed
-                } else {
-                    MoveStatus::PublishedSourceRemains
-                },
-                source_removed: removed,
-                error: error.or(source_error),
-            });
+                .map_err(|error| {
+                    published_error(error, "rename completed; directory sync failed", target)
+                })?;
+            if let Some(error) = source_error {
+                return Err(published_error(
+                    error,
+                    "rename completed; source remains or cannot be checked",
+                    source,
+                ));
+            }
+            return Ok(());
         }
         #[cfg(unix)]
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => (),
@@ -523,45 +542,41 @@ fn move_with(
     ops.sync_dir(&stage.0)?;
     ops.sync_dir(parent(target))?;
     ops.rename(&payload, target, overwrite)?;
-    // 从此目标已发布，任何普通 I/O 错误都转换为带阶段的结果。
-    if let Err(error) = fs::remove_dir(&stage.0).and_then(|()| ops.sync_dir(parent(target))) {
-        return Ok(MoveResult {
-            status: MoveStatus::DurabilityUncertain,
-            source_removed: false,
-            error: Some(error),
-        });
-    }
+    // 从此目标已发布；失败停止后续删除，并在错误中标明阶段与路径。
+    fs::remove_dir(&stage.0)
+        .and_then(|()| ops.sync_dir(parent(target)))
+        .map_err(|error| {
+            published_error(error, "target published; directory sync failed", target)
+        })?;
     for entry in &entries {
-        if let Err(error) = unchanged(entry, false) {
-            return Ok(MoveResult {
-                status: MoveStatus::PublishedSourceRemains,
-                source_removed: false,
-                error: Some(error),
-            });
-        }
+        unchanged(entry, false).map_err(|error| {
+            published_error(
+                error,
+                "target published; source verification failed",
+                &entry.path,
+            )
+        })?;
     }
-    for (i, entry) in entries.iter().enumerate().rev() {
+    for entry in entries.iter().rev() {
         // 全树已复核；删除硬链接兄弟会改变 ctime，此处只复核身份。
-        if let Err(error) = unchanged(entry, true).and_then(|()| ops.remove(entry)) {
-            return Ok(MoveResult {
-                status: MoveStatus::PublishedSourceRemains,
-                source_removed: false,
-                error: Some(error),
-            });
-        }
-        if let Err(error) = ops.sync_dir(parent(&entry.path)) {
-            return Ok(MoveResult {
-                status: MoveStatus::DurabilityUncertain,
-                source_removed: i == 0,
-                error: Some(error),
-            });
-        }
+        unchanged(entry, true)
+            .and_then(|()| ops.remove(entry))
+            .map_err(|error| {
+                published_error(
+                    error,
+                    "target published; source cleanup failed",
+                    &entry.path,
+                )
+            })?;
+        ops.sync_dir(parent(&entry.path)).map_err(|error| {
+            published_error(
+                error,
+                "target published; sync after source removal failed",
+                &entry.path,
+            )
+        })?;
     }
-    Ok(MoveResult {
-        status: MoveStatus::Completed,
-        source_removed: true,
-        error: None,
-    })
+    Ok(())
 }
 
 #[cfg(all(test, unix))]
@@ -578,10 +593,8 @@ mod tests {
         let target = root.0.join("target");
         // 源写入完成后文件自动关闭，移动期间不持有写入者。
         fs::write(&source, b"hello")?;
-        let result = move_file(&source, &target, false)?;
-        // 同时验证公开状态、目标内容与源清理，退出时 Stage 回收目录。
-        assert_eq!(result.status, MoveStatus::Completed);
-        assert!(result.source_removed && result.error.is_none());
+        move_file(&source, &target, false)?;
+        // 验证目标内容与源清理，退出时 Stage 回收目录。
         assert_eq!(fs::read(&target)?, b"hello");
         assert!(!source.exists());
         Ok(())
@@ -618,10 +631,7 @@ mod tests {
                     .write(true)
                     .open(&source)?
                     .set_times(FileTimes::new().set_modified(stamp))?;
-                assert_eq!(
-                    move_file(&source, &target, false)?.status,
-                    MoveStatus::Completed
-                );
+                move_file(&source, &target, false)?;
                 assert_eq!(fs::read(&target)?, data);
                 assert_eq!(fs::metadata(&target)?.mode() & 0o777, 0o640);
                 assert_eq!(fs::metadata(&target)?.modified()?, stamp);
@@ -634,19 +644,13 @@ mod tests {
             fs::write(source.join("data"), b"tree")?;
             fs::hard_link(source.join("data"), source.join("alias"))?;
             symlink("missing", source.join("link"))?;
-            assert_eq!(
-                move_file(&source, &target, false)?.status,
-                MoveStatus::Completed
-            );
+            move_file(&source, &target, false)?;
             assert!(target.join("empty").is_dir());
             assert_eq!(fs::read(target.join("data"))?, b"tree");
             assert_eq!(fs::read(target.join("alias"))?, b"tree");
             assert_eq!(fs::read_link(target.join("link"))?, Path::new("missing"));
             symlink("missing-root", root.0.join("link"))?;
-            assert_eq!(
-                move_file(root.0.join("link"), dest.0.join("moved-link"), false)?.status,
-                MoveStatus::Completed
-            );
+            move_file(root.0.join("link"), dest.0.join("moved-link"), false)?;
         }
         Ok(())
     }
@@ -666,10 +670,7 @@ mod tests {
             assert!(move_file(&source, &target, false).is_err());
             assert_eq!(fs::read(&source)?, b"new");
             assert!(fs::symlink_metadata(&target)?.is_symlink());
-            assert_eq!(
-                move_file(&source, &target, true)?.status,
-                MoveStatus::Completed
-            );
+            move_file(&source, &target, true)?;
             assert_eq!(fs::read(&target)?, b"new");
             fs::remove_file(&target)?;
             fs::create_dir(&source)?;
@@ -686,10 +687,7 @@ mod tests {
                 .starts_with(".move-")));
             assert_eq!(fs::read(target.join("old"))?, b"old");
             fs::remove_file(target.join("old"))?;
-            assert_eq!(
-                move_file(&source, &target, true)?.status,
-                MoveStatus::Completed
-            );
+            move_file(&source, &target, true)?;
         }
         Ok(())
     }
@@ -819,20 +817,18 @@ mod tests {
                     assert!(!target.exists());
                 }
             } else {
-                let result = result?;
-                assert_eq!(
-                    result.status,
-                    if phase == "delete" || phase == "alias-race" {
-                        MoveStatus::PublishedSourceRemains
+                let error = result.expect_err("postpublication failure accepted");
+                assert!(error.to_string().contains(
+                    if phase == "alias-race" || phase == "native-sync" {
+                        "rename completed"
                     } else {
-                        MoveStatus::DurabilityUncertain
+                        "target published"
                     }
-                );
+                ));
                 assert_eq!(
-                    result.source_removed,
+                    !source.exists(),
                     phase == "source-sync" || phase == "native-sync"
                 );
-                assert!(result.error.is_some());
                 assert_eq!(fs::read(&target)?, b"original");
             }
             assert!(!fs::read_dir(&root.0)?.any(|e| e
@@ -883,9 +879,16 @@ mod tests {
                 source: source.clone(),
                 count: Cell::new(0),
             },
-        )?;
-        assert_eq!(result.status, MoveStatus::PublishedSourceRemains);
-        assert!(!result.source_removed);
+        )
+        .expect_err("source cleanup failure accepted");
+        assert_eq!(result.kind(), io::ErrorKind::PermissionDenied);
+        assert!(result.to_string().contains("source cleanup failed"));
+        // 通过标准错误链读取底层 errno，不依赖私有错误上下文类型。
+        let cause = result
+            .get_ref()
+            .and_then(|error| error.source())
+            .and_then(|error| error.downcast_ref::<io::Error>());
+        assert_eq!(cause.and_then(io::Error::raw_os_error), Some(libc::EACCES));
         assert_eq!(fs::read(target.join("a"))?, b"a");
         assert_eq!(fs::read(target.join("b"))?, b"b");
         assert_eq!(fs::read_dir(source)?.count(), 1);

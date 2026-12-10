@@ -1,7 +1,7 @@
 #ifndef MENTAL1104_CONCURRENCY_BARRIER_H
 #define MENTAL1104_CONCURRENCY_BARRIER_H
 
-#include "mental1104/meta/compat/barrier_support.h"
+#include "mental1104/std/compat/barrier_support.h"
 
 #include <cstddef>
 #include <utility>

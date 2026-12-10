@@ -30,12 +30,8 @@ class MoveFileTest {
     Path source = root.resolve("source"), target = root.resolve("target");
     // 写入完成后关闭，移动期间没有活动写入者。
     Files.writeString(source, "hello");
-    FileOperations.MoveResult result = FileOperations.moveFile(source, target);
-    // 同时核验状态、目标内容和源清理；测试退出后临时资源自动回收。
-    assertEquals(Platform.isWindows() ? FileOperations.MoveStatus.DURABILITY_UNCERTAIN
-                                      : FileOperations.MoveStatus.COMPLETED,
-        result.status);
-    assertTrue(result.sourceRemoved);
+    FileOperations.moveFile(source, target);
+    // 核验目标内容和源清理；测试退出后临时资源自动回收。
     assertEquals("hello", Files.readString(target));
     assertFalse(Files.exists(source));
   }
@@ -55,8 +51,7 @@ class MoveFileTest {
         FileTime stamp = FileTime.from(java.time.Instant.ofEpochSecond(1600000000L, 123456789));
         Files.setLastModifiedTime(source, stamp);
         probeCross(source, target, cross);
-        assertEquals(
-            FileOperations.MoveStatus.COMPLETED, FileOperations.moveFile(source, target).status);
+        FileOperations.moveFile(source, target);
         assertArrayEquals(data, Files.readAllBytes(target));
         assertFalse(Files.exists(source));
         assertEquals(stamp, Files.getLastModifiedTime(target));
@@ -69,15 +64,12 @@ class MoveFileTest {
       Files.writeString(source.resolve("data"), "tree");
       Files.createLink(source.resolve("alias"), source.resolve("data"));
       Files.createSymbolicLink(source.resolve("link"), Path.of("missing"));
-      assertEquals(
-          FileOperations.MoveStatus.COMPLETED, FileOperations.moveFile(source, target).status);
+      FileOperations.moveFile(source, target);
       assertTrue(Files.isDirectory(target.resolve("empty")));
       assertEquals("tree", Files.readString(target.resolve("data")));
       assertEquals(Path.of("missing"), Files.readSymbolicLink(target.resolve("link")));
       Files.createSymbolicLink(root.resolve("root-link"), Path.of("missing-root"));
-      assertEquals(FileOperations.MoveStatus.COMPLETED,
-          FileOperations.moveFile(root.resolve("root-link"), dest.path.resolve("moved-link"))
-              .status);
+      FileOperations.moveFile(root.resolve("root-link"), dest.path.resolve("moved-link"));
     }
   }
 
@@ -93,8 +85,7 @@ class MoveFileTest {
       assertThrows(IOException.class, () -> FileOperations.moveFile(source, target));
       assertEquals("new", Files.readString(source));
       assertTrue(Files.isSymbolicLink(target));
-      assertEquals(FileOperations.MoveStatus.COMPLETED,
-          FileOperations.moveFile(source, target, true).status);
+      FileOperations.moveFile(source, target, true);
       assertEquals("new", Files.readString(target));
       Files.delete(target);
       Files.createDirectory(source);
@@ -112,8 +103,7 @@ class MoveFileTest {
       }
       assertEquals("old", Files.readString(target.resolve("old")));
       Files.delete(target.resolve("old"));
-      assertEquals(FileOperations.MoveStatus.COMPLETED,
-          FileOperations.moveFile(source, target, true).status);
+      FileOperations.moveFile(source, target, true);
     }
   }
 
@@ -155,15 +145,12 @@ class MoveFileTest {
       else
         assertFalse(Files.exists(target));
     } else {
-      FileOperations.MoveResult result =
-          FileOperations.moveWith(source, target, phase.equals("alias-race"), io);
-      assertEquals(phase.equals("delete") || phase.equals("alias-race")
-              ? FileOperations.MoveStatus.PUBLISHED_SOURCE_REMAINS
-              : FileOperations.MoveStatus.DURABILITY_UNCERTAIN,
-          result.status);
-      assertEquals(
-          phase.equals("source-sync") || phase.equals("native-sync"), result.sourceRemoved);
-      assertNotNull(result.error);
+      IOException error = assertThrows(IOException.class,
+          () -> FileOperations.moveWith(source, target, phase.equals("alias-race"), io));
+      assertTrue(error.getMessage().contains(phase.equals("alias-race") || phase.equals("native-sync")
+          ? "rename completed" : "target published"));
+      assertNotNull(error.getCause());
+      assertEquals(phase.equals("source-sync") || phase.equals("native-sync"), !Files.exists(source));
       assertEquals("original", Files.readString(target));
     }
     try (Stream<Path> paths = Files.list(root)) {
@@ -195,9 +182,8 @@ class MoveFileTest {
         super.remove(path);
       }
     };
-    FileOperations.MoveResult result = FileOperations.moveWith(source, target, false, io);
-    assertEquals(FileOperations.MoveStatus.PUBLISHED_SOURCE_REMAINS, result.status);
-    assertFalse(result.sourceRemoved);
+    IOException error = assertThrows(IOException.class, () -> FileOperations.moveWith(source, target, false, io));
+    assertTrue(error.getMessage().contains("source cleanup failed"));
     assertEquals("a", Files.readString(target.resolve("a")));
     assertEquals("b", Files.readString(target.resolve("b")));
     try (Stream<Path> left = Files.list(source)) {

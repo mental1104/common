@@ -1,9 +1,9 @@
-#ifndef MENTAL1104_META_STRING_VIEW_SUPPORT_H
-#define MENTAL1104_META_STRING_VIEW_SUPPORT_H
+#ifndef MENTAL1104_STD_STRING_VIEW_SUPPORT_H
+#define MENTAL1104_STD_STRING_VIEW_SUPPORT_H
 
 /// @file
 /// 字符串兼容类型；与只负责版本探测和构建配置的 compiler_support.h 分离。
-#include "mental1104/meta/environment/compiler_support.h"
+#include "mental1104/std/environment/compiler_support.h"
 
 #if M1104_HAS_CXX17
 #include <string_view>
@@ -23,4 +23,4 @@ using string_view = std::string;
 #endif
 }  // namespace mental1104
 
-#endif  // MENTAL1104_META_STRING_VIEW_SUPPORT_H
+#endif  // MENTAL1104_STD_STRING_VIEW_SUPPORT_H

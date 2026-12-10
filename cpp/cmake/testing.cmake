@@ -141,7 +141,7 @@ function(add_optional_test SRC)
     list(APPEND _extra_sources "${TEST_DIR}/c_api_compat_c_smoke.c")
   endif()
   if(TEST_NAME STREQUAL "test_target_support")
-    list(APPEND _extra_sources "${TEST_DIR}/meta_support_c_smoke.c")
+    list(APPEND _extra_sources "${TEST_DIR}/std_support_c_smoke.c")
   endif()
   if (TEST_NAME STREQUAL "test_linkage")
     # 第二翻译单元模拟独立调用方，检验模板与已编译核心之间的链接边界。

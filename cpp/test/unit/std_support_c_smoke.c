@@ -1,7 +1,7 @@
 /// @file
 /// 仅包含公开探测头，验证 C 消费方不需要 C++ 标准库或 target 编译宏。
-#include "mental1104/meta/environment/architecture_support.h"
-#include "mental1104/meta/environment/platform_support.h"
+#include "mental1104/std/environment/architecture_support.h"
+#include "mental1104/std/environment/platform_support.h"
 
 /// 将当前 C 编译目标的平台标记编码为位掩码，供 C++ 用例核对。
 /// @return Windows/Linux/Apple/macOS 分别占第 0/1/2/3 位，无需释放资源。

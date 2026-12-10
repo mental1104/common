@@ -4,7 +4,7 @@
 
 #include <mutex>
 
-#include "mental1104/meta/environment/compiler_support.h"
+#include "mental1104/std/environment/compiler_support.h"
 
 #if M1104_HAS_CXX14 && M1104_HAS_INCLUDE(<shared_mutex>)
 #include <shared_mutex>

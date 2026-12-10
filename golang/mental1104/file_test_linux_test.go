@@ -21,7 +21,7 @@ func TestMoveFileSpecialTypes(t *testing.T) {
 	if err := syscall.Mkfifo(source, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MoveFile(source, dir+"/target"); err == nil {
+	if err := MoveFile(source, dir+"/target"); err == nil {
 		t.Fatal("FIFO accepted")
 	}
 }

@@ -9,7 +9,7 @@
 
 // 条件基类决定对象布局；运行时适配器必须读取其链接库生成的配置。
 #include "mental1104/build_config.h"
-#include "mental1104/meta/environment/compiler_support.h"
+#include "mental1104/std/environment/compiler_support.h"
 
 #if defined(M1104_HAS_ASYNC_SIMPLE)
 #include "async_simple/Executor.h"

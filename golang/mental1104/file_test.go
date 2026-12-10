@@ -15,24 +15,21 @@ import (
 
 // TestMoveFileMinimalUsage 为 t 展示准备资源、公开移动、读取结果和自动清理的最短完整流程。
 func TestMoveFileMinimalUsage(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows reports restricted durability")
-	}
 	dir := t.TempDir()
 	source, target := filepath.Join(dir, "source"), filepath.Join(dir, "target")
 	// 写入并关闭源；TempDir 在测试完成后回收全部文件资源。
 	if err := os.WriteFile(source, []byte("hello"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := MoveFile(source, target)
+	err := MoveFile(source, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 同时核对结果状态、目标内容与源目录项，避免仅验证“不报错”。
+	// 核对目标内容与源目录项，避免仅验证“不报错”。
 	data, err := os.ReadFile(target)
 	_, sourceErr := os.Lstat(source)
-	if err != nil || string(data) != "hello" || result.Status != MoveCompleted || !result.SourceRemoved || result.Err != nil || !os.IsNotExist(sourceErr) {
-		t.Fatalf("unexpected move result: %+v %v", result, err)
+	if err != nil || string(data) != "hello" || !os.IsNotExist(sourceErr) {
+		t.Fatalf("unexpected move result: %v", err)
 	}
 }
 
@@ -83,9 +80,9 @@ func TestMoveFileFilesAndTrees(t *testing.T) {
 				if err := os.Chtimes(source, stamp, stamp); err != nil {
 					t.Fatal(err)
 				}
-				result, err := MoveFile(source, target)
-				if err != nil || result.Status != MoveCompleted {
-					t.Fatalf("move failed: %+v %v", result, err)
+				err := MoveFile(source, target)
+				if err != nil {
+					t.Fatalf("move failed: %v", err)
 				}
 				actual, err := os.ReadFile(target)
 				info, statErr := os.Stat(target)
@@ -107,9 +104,9 @@ func TestMoveFileFilesAndTrees(t *testing.T) {
 			if err := os.Symlink("missing", filepath.Join(source, "link")); err != nil {
 				t.Fatal(err)
 			}
-			result, err := MoveFile(source, target)
-			if err != nil || result.Status != MoveCompleted {
-				t.Fatalf("tree move failed: %+v %v", result, err)
+			err := MoveFile(source, target)
+			if err != nil {
+				t.Fatalf("tree move failed: %v", err)
 			}
 			text, err := os.Readlink(filepath.Join(target, "link"))
 			data, _ := os.ReadFile(filepath.Join(target, "data"))
@@ -119,7 +116,7 @@ func TestMoveFileFilesAndTrees(t *testing.T) {
 			if err := os.Symlink("missing-root", filepath.Join(dir, "root-link")); err != nil {
 				t.Fatal(err)
 			}
-			if result, err := MoveFile(filepath.Join(dir, "root-link"), filepath.Join(dest, "moved-link")); err != nil || result.Status != MoveCompleted {
+			if err := MoveFile(filepath.Join(dir, "root-link"), filepath.Join(dest, "moved-link")); err != nil {
 				t.Fatal("root link move failed")
 			}
 		})
@@ -137,10 +134,10 @@ func TestMoveFileConflicts(t *testing.T) {
 		source, target := filepath.Join(dir, "source"), filepath.Join(dest, "target")
 		os.WriteFile(source, []byte("new"), 0600)
 		os.Symlink("missing", target)
-		if _, err := MoveFile(source, target); err == nil {
+		if err := MoveFile(source, target); err == nil {
 			t.Fatal("existing target accepted")
 		}
-		if result, err := MoveFile(source, target, true); err != nil || result.Status != MoveCompleted {
+		if err := MoveFile(source, target, true); err != nil {
 			t.Fatalf("overwrite failed: %v", err)
 		}
 		if data, _ := os.ReadFile(target); string(data) != "new" {
@@ -152,7 +149,7 @@ func TestMoveFileConflicts(t *testing.T) {
 		os.WriteFile(filepath.Join(target, "old"), []byte("old"), 0600)
 		os.WriteFile(filepath.Join(source, "new"), []byte("new"), 0600)
 		os.Chmod(source, 0500)
-		if _, err := MoveFile(source, target, true); err == nil {
+		if err := MoveFile(source, target, true); err == nil {
 			t.Fatal("nonempty directory replaced")
 		}
 		os.Chmod(source, 0700)
@@ -163,7 +160,7 @@ func TestMoveFileConflicts(t *testing.T) {
 			}
 		}
 		os.Remove(filepath.Join(target, "old"))
-		if result, err := MoveFile(source, target, true); err != nil || result.Status != MoveCompleted {
+		if err := MoveFile(source, target, true); err != nil {
 			t.Fatal("empty directory overwrite failed")
 		}
 	}
@@ -181,13 +178,13 @@ func TestMoveFileAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []string{source, alias, filepath.Join(dir, "missing", "target")} {
-		if _, err := MoveFile(source, target, true); err == nil {
+		if err := MoveFile(source, target, true); err == nil {
 			t.Fatal("invalid move accepted")
 		}
 	}
 	tree := filepath.Join(dir, "tree")
 	os.Mkdir(tree, 0700)
-	if _, err := MoveFile(tree, filepath.Join(tree, "child")); err == nil {
+	if err := MoveFile(tree, filepath.Join(tree, "child")); err == nil {
 		t.Fatal("descendant accepted")
 	}
 }
@@ -252,7 +249,7 @@ func TestMoveFileFaults(t *testing.T) {
 				}
 				return syncMoveDir(path)
 			}
-			result, err := moveFile(source, target, false, ops)
+			err := moveFile(source, target, false, ops)
 			if phase == "copy" || phase == "interrupt" || phase == "race" || phase == "change" || phase == "rename-denied" {
 				if err == nil {
 					t.Fatal("prepublication failure accepted")
@@ -269,12 +266,12 @@ func TestMoveFileFaults(t *testing.T) {
 					t.Fatal("failed copy published")
 				}
 			} else {
-				want := MoveDurabilityUncertain
-				if phase == "delete" {
-					want = MovePublishedSourceRemains
+				if err == nil || !strings.Contains(err.Error(), "target published") {
+					t.Fatalf("expected postpublication error: %v", err)
 				}
-				if err != nil || result.Status != want || result.SourceRemoved != (phase == "source-sync") || result.Err == nil {
-					t.Fatalf("wrong partial result: %+v %v", result, err)
+				_, sourceErr := os.Lstat(source)
+				if os.IsNotExist(sourceErr) != (phase == "source-sync") {
+					t.Fatal("wrong source cleanup boundary")
 				}
 				if data, _ := os.ReadFile(target); string(data) != "original" {
 					t.Fatal("published data lost")
@@ -313,13 +310,16 @@ func TestMoveFileNativeAftermath(t *testing.T) {
 		if phase == "sync" {
 			ops.syncDir = func(path string) error { return syscall.EIO }
 		}
-		result, err := moveFile(source, target, true, ops)
-		want := MoveDurabilityUncertain
-		if phase == "alias-race" {
-			want = MovePublishedSourceRemains
+		err := moveFile(source, target, true, ops)
+		if err == nil || !strings.Contains(err.Error(), "rename completed") {
+			t.Fatalf("expected native aftermath error: %v", err)
 		}
-		if err != nil || result.Status != want || result.SourceRemoved != (phase == "sync") {
-			t.Fatalf("wrong native aftermath: %+v %v", result, err)
+		if phase == "sync" && !errors.Is(err, syscall.EIO) {
+			t.Fatal("native error chain lost")
+		}
+		_, sourceErr := os.Lstat(source)
+		if os.IsNotExist(sourceErr) != (phase == "sync") {
+			t.Fatal("wrong native source cleanup boundary")
 		}
 		if data, _ := os.ReadFile(target); string(data) != "safe" {
 			t.Fatal("target data lost")
@@ -354,9 +354,9 @@ func TestMoveFilePartialDirectoryCleanup(t *testing.T) {
 		}
 		return os.Remove(path)
 	}
-	result, err := moveFile(source, target, false, ops)
-	if err != nil || result.Status != MovePublishedSourceRemains || result.SourceRemoved {
-		t.Fatalf("wrong partial result: %+v %v", result, err)
+	err := moveFile(source, target, false, ops)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected source cleanup failure: %v", err)
 	}
 	a, _ := os.ReadFile(filepath.Join(target, "a"))
 	b, _ := os.ReadFile(filepath.Join(target, "b"))

@@ -7,23 +7,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Mental1104.Files;
 
-/// <summary>目标已发布后的阶段；发布前失败通过异常报告。</summary>
-public enum MoveStatus
-{
-    /// <summary>源已清理且必要的目录同步成功。</summary>
-    Completed,
-    /// <summary>目标已发布，源树可能只清理了一部分。</summary>
-    PublishedSourceRemains,
-    /// <summary>命名成功，但目录持久化无法确认。</summary>
-    DurabilityUncertain
-}
-
-/// <summary>已发布结果；Error 为部分成功原因，SourceRemoved 表示源根已删除。</summary>
-/// <param name="Status">最终阶段，持久化失败优先报告。</param>
-/// <param name="SourceRemoved">源根目录项是否已删除。</param>
-/// <param name="Error">Completed 时为 null，否则为具体原因。</param>
-public sealed record MoveResult(MoveStatus Status, bool SourceRemoved, Exception? Error = null);
-
 /// <summary>提供文件、目录与符号链接移动，不合并目录、不跟随链接；无共享可变状态。</summary>
 public static class FileOperations
 {
@@ -56,13 +39,19 @@ public static class FileOperations
         /// <summary>原子移动 source 到 target，overwrite 交由内核裁决；失败抛 IOException。</summary>
         internal virtual void Rename(string source, string target, bool overwrite)
         {
+            if (OperatingSystem.IsWindows())
+            {
+                if (!MoveFileEx(source, target, overwrite ? 1u : 0u)) throw NativeError("atomic rename failed");
+                return;
+            }
             int rc = overwrite ? RenamePosix(source, target) : RenameNoReplace(-100, source, -100, target, 1);
             if (rc != 0) throw NativeError("atomic rename failed");
         }
 
-        /// <summary>同步 path 目录；不支持或同步失败时抛 IOException。</summary>
+        /// <summary>POSIX 同步 path 目录，失败抛 IOException；Windows 跳过不支持的目录同步，不承诺断电持久化。</summary>
         internal virtual void SyncDirectory(string path)
         {
+            if (OperatingSystem.IsWindows()) return;
             int fd = Open(path, 0x10000 | 0x80000, 0);
             if (fd < 0) throw NativeError("open directory failed");
             using var handle = new SafeFileHandle((IntPtr)fd, true);
@@ -185,44 +174,70 @@ public static class FileOperations
     /// <summary>取得 path 的父目录；传入绝对路径，返回非空目录。</summary>
     private static string Parent(string path) => Path.GetDirectoryName(path) ?? throw new IOException("invalid move path");
 
-    /// <summary>识别能报告为移动结果的普通 I/O 故障，error 不含编程错误。</summary>
+    /// <summary>识别需要补充移动阶段信息的普通 I/O 故障，error 不含编程错误。</summary>
     private static bool IoFailure(Exception error) => error is IOException or UnauthorizedAccessException;
 
-    /// <summary>执行 source 到 target 的移动，overwrite 控制替换，io 用于逐阶段故障验证。</summary>
-    internal static MoveResult MoveWith(string source, string target, bool overwrite, MoveIo io)
+    /// <summary>平台无关的目录项身份；只用于移动检查，复制快照仍保留各自原生 ABI。</summary>
+    /// <param name="Volume">卷或设备身份。</param><param name="Index">卷内文件身份。</param>
+    /// <param name="Directory">是否为真实目录，不包含目录链接。</param><param name="Supported">是否属于允许移动的类型。</param>
+    private readonly record struct FileIdentity(ulong Volume, ulong Index, bool Directory, bool Supported);
+
+    /// <summary>读取 path 的本机身份；缺失返回 null，查询错误抛异常，不以 File.Exists 隐藏权限错误。</summary>
+    private static FileIdentity? FindIdentity(string path)
     {
-        if (OperatingSystem.IsWindows()) return WindowsMove(source, target, overwrite);
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)) throw new PlatformNotSupportedException("POSIX move requires Linux x64/arm64 statx");
-        string src = Path.GetFullPath(source), dst = Path.GetFullPath(target);
-        Snapshot info = Stat(src);
-        if (!info.Regular && !info.Directory && !info.Link) throw new IOException("unsupported source type");
         try
         {
-            if (Same(info, Stat(dst))) throw new IOException("source and target are aliases");
-        }
-        catch (IOException e) when (e.InnerException is Win32Exception { NativeErrorCode: 2 }) { /* 目标不存在，由原子命名最终裁决。 */ }
-        if (info.Directory)
-        {
-            // 遍历真实父路径的身份，即使其中有符号链接也能拒绝移入自身后代。
-            string? cursor = Parent(dst);
-            while (cursor is not null)
+            if (OperatingSystem.IsWindows())
             {
-                string resolved = Resolve(cursor);
-                if (Same(info, Stat(resolved))) throw new IOException("target is inside source");
-                cursor = Path.GetDirectoryName(resolved);
+                WindowsInfo info = WindowsStat(path);
+                return new(info.Volume, ((ulong)info.IndexHigh << 32) | info.IndexLow,
+                    (info.Attributes & 0x410) == 0x10, true);
             }
+            Snapshot snapshot = Stat(path);
+            return new(((ulong)snapshot.DeviceMajor << 32) | snapshot.DeviceMinor,
+                snapshot.Inode, snapshot.Directory, snapshot.Regular || snapshot.Directory || snapshot.Link);
         }
+        catch (IOException error) when (error.InnerException is Win32Exception native &&
+            (native.NativeErrorCode == 2 || (OperatingSystem.IsWindows() && native.NativeErrorCode == 3)))
+        { return null; }
+    }
+
+    /// <summary>拒绝将 info 代表的目录移动到 target 的后代；Windows 由原子命名执行该检查。</summary>
+    private static void RejectDescendant(FileIdentity info, string target)
+    {
+        if (!info.Directory || OperatingSystem.IsWindows()) return;
+        string? cursor = Parent(target);
+        while (cursor is not null)
+        {
+            string resolved = Resolve(cursor);
+            if (FindIdentity(resolved) is FileIdentity ancestor && info.Volume == ancestor.Volume && info.Index == ancestor.Index)
+                throw new IOException("target is inside source");
+            cursor = Path.GetDirectoryName(resolved);
+        }
+    }
+
+    /// <summary>执行共用的 source 到 target 移动，overwrite 控制替换，io 提供本机命名及同步；失败抛异常。</summary>
+    internal static void MoveWith(string source, string target, bool overwrite, MoveIo io)
+    {
+        if (!OperatingSystem.IsWindows() && (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)))
+            throw new PlatformNotSupportedException("move requires Windows or Linux x64/arm64");
+        string src = Path.GetFullPath(source), dst = Path.GetFullPath(target);
+        FileIdentity info = FindIdentity(src) ?? throw new FileNotFoundException("move source not found", src);
+        if (!info.Supported) throw new IOException("unsupported source type");
+        if (FindIdentity(dst) is FileIdentity other && info.Volume == other.Volume && info.Index == other.Index)
+            throw new IOException("source and target are aliases");
+        RejectDescendant(info, dst);
         try { io.Rename(src, dst, overwrite); }
-        catch (IOException e) when (e.InnerException is Win32Exception { NativeErrorCode: 18 }) { return CrossMove(src, dst, overwrite, io); }
-        // 覆盖 rename 可因竞争者创建源硬链接而成功但保留源，核验后才能报告完成。
+        catch (IOException error) when (error.InnerException is Win32Exception native &&
+            native.NativeErrorCode == (OperatingSystem.IsWindows() ? 17 : 18))
+        { CrossMove(src, dst, overwrite, io); return; }
+        // 两个平台共同核验源已移除，防止覆盖硬链接竞争被误判为完成。
         Exception? sourceError = null;
-        try { Stat(src); sourceError = new IOException("source remains after rename"); }
-        catch (IOException e) when (e.InnerException is Win32Exception { NativeErrorCode: 2 }) { }
-        catch (Exception e) when (IoFailure(e)) { sourceError = e; }
+        try { if (FindIdentity(src) is not null) sourceError = new IOException("source remains after rename"); }
+        catch (Exception error) when (IoFailure(error)) { sourceError = error; }
         try { io.SyncDirectory(Parent(dst)); io.SyncDirectory(Parent(src)); }
-        catch (Exception e) when (IoFailure(e)) { return new(MoveStatus.DurabilityUncertain, sourceError is null, e); }
-        if (sourceError is not null) return new(MoveStatus.PublishedSourceRemains, false, sourceError);
-        return new(MoveStatus.Completed, true);
+        catch (Exception error) when (IoFailure(error)) { throw new IOException($"rename completed; directory sync failed: {src} -> {dst}", error); }
+        if (sourceError is not null) throw new IOException($"rename completed; source remains or cannot be checked: {src}", sourceError);
     }
 
     /// <summary>解析 path 的真实路径，返回新字符串并释放 libc 缓冲区；失败抛 IOException。</summary>
@@ -235,8 +250,9 @@ public static class FileOperations
     }
 
     /// <summary>跨卷复制 src 到 dst；overwrite 控制原子发布，io 保留 I/O 阶段边界。</summary>
-    private static MoveResult CrossMove(string src, string dst, bool overwrite, MoveIo io)
+    private static void CrossMove(string src, string dst, bool overwrite, MoveIo io)
     {
+        if (OperatingSystem.IsWindows()) throw new IOException($"cross-volume move unsupported on Windows: {src} -> {dst}");
         string stage;
         while (true)
         {
@@ -253,21 +269,20 @@ public static class FileOperations
             io.SyncDirectory(stage);
             io.SyncDirectory(Parent(dst));
             io.Rename(payload, dst, overwrite);
-            // 发布后的错误必须成为结果，不能让调用者误以为目标不存在。
+            // 发布后失败仍抛异常，注明阶段与路径；不能据异常推断目标不存在。
             try { Directory.Delete(stage); io.SyncDirectory(Parent(dst)); }
-            catch (Exception e) when (IoFailure(e)) { return new(MoveStatus.DurabilityUncertain, false, e); }
+            catch (Exception e) when (IoFailure(e)) { throw new IOException($"target published; directory sync failed: {dst}", e); }
             try { foreach (Entry entry in entries) Verify(entry); }
-            catch (Exception e) when (IoFailure(e)) { return new(MoveStatus.PublishedSourceRemains, false, e); }
+            catch (Exception e) when (IoFailure(e)) { throw new IOException($"target published; source cleanup failed: {src}", e); }
             for (int i = entries.Count - 1; i >= 0; --i)
             {
                 Entry entry = entries[i];
                 // 全树已复核；删除硬链接兄弟会改变 ctime，此处仅复核身份。
                 try { Verify(entry, true); io.Remove(entry.Path, entry.Info.Directory); }
-                catch (Exception e) when (IoFailure(e)) { return new(MoveStatus.PublishedSourceRemains, false, e); }
+                catch (Exception e) when (IoFailure(e)) { throw new IOException($"target published; source cleanup failed: {entry.Path}", e); }
                 try { io.SyncDirectory(Parent(entry.Path)); }
-                catch (Exception e) when (IoFailure(e)) { return new(MoveStatus.DurabilityUncertain, i == 0, e); }
+                catch (Exception e) when (IoFailure(e)) { throw new IOException($"target published; sync after source removal failed: {entry.Path}", e); }
             }
-            return new(MoveStatus.Completed, true);
         }
         finally
         {
@@ -289,35 +304,14 @@ public static class FileOperations
         catch (Exception e) when (IoFailure(e)) { /* 清理错误不能覆盖原始失败。 */ }
     }
 
-    /// <summary>移动普通文件、目录或链接；发布前抛异常，发布后返回明确的部分成功状态。</summary>
+    /// <summary>移动普通文件、目录或链接；正常返回表示目标就位、源已移除；POSIX 额外执行目录同步，不承诺断电持久化。</summary>
     /// <param name="source">已有源路径；调用方必须独占源树及祖先目录。</param>
     /// <param name="target">父目录已存在的最终路径，不合并目录；同路径/硬链接别名拒绝。</param>
     /// <param name="overwrite">默认 false，内核原子拒绝覆盖；true 按 rename 类型规则替换。</param>
-    /// <returns>已发布结果；检查 Status、SourceRemoved、Error 后再决定恢复，禁止盲目重试。</returns>
-    /// <exception cref="IOException">发布前失败，源和旧目标保持，临时项尽力清理。</exception>
+    /// <exception cref="IOException">任一阶段失败；发布前保留源及旧目标，尽力清理临时项；发布后可能已有目标或部分源残留，核对路径后再恢复。</exception>
     /// <remarks>Linux x64/arm64 使用 statx，仅保留普通权限、mtime、链接文本；不保证 uid/gid、ACL、xattr、稀疏及硬链接拓扑。
-    /// 跨卷非端到端原子，快照检测不能替代排他访问。Windows 仅支持同卷并报告持久化不确定，macOS 明确拒绝。</remarks>
-    public static MoveResult MoveFile(string source, string target, bool overwrite = false) => MoveWith(source, target, overwrite, new MoveIo());
-
-    /// <summary>Windows 同卷移动 source 到 target；overwrite 控制原子替换，不让系统自动复制跨卷数据。</summary>
-    private static MoveResult WindowsMove(string source, string target, bool overwrite)
-    {
-        string src = Path.GetFullPath(source), dst = Path.GetFullPath(target);
-        WindowsInfo before = WindowsStat(src);
-        try
-        {
-            WindowsInfo other = WindowsStat(dst);
-            if (before.Volume == other.Volume && before.IndexHigh == other.IndexHigh && before.IndexLow == other.IndexLow)
-                throw new IOException("source and target are aliases");
-        }
-        catch (IOException e) when (e.InnerException is Win32Exception { NativeErrorCode: 2 or 3 }) { /* 目标不存在，由内核裁决最终冲突。 */ }
-        if (!MoveFileEx(src, dst, overwrite ? 1u : 0u))
-        {
-            if (Marshal.GetLastPInvokeError() == 17) throw new IOException("cross-volume move unsupported on Windows");
-            throw NativeError("atomic rename failed");
-        }
-        return new(MoveStatus.DurabilityUncertain, true, new IOException("directory sync unsupported on Windows"));
-    }
+    /// 跨卷非端到端原子，快照检测不能替代排他访问。Windows 仅支持同卷，跳过不支持的目录同步，macOS 明确拒绝。</remarks>
+    public static void MoveFile(string source, string target, bool overwrite = false) => MoveWith(source, target, overwrite, new MoveIo());
 
     /// <summary>不跟随 path 的 reparse point，返回卷/文件 ID；设备句柄明确拒绝。</summary>
     private static WindowsInfo WindowsStat(string path)

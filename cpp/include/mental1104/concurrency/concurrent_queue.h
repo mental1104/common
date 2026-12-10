@@ -1,7 +1,7 @@
 #ifndef MENTAL1104_CONCURRENCY_CONCURRENT_QUEUE_H
 #define MENTAL1104_CONCURRENCY_CONCURRENT_QUEUE_H
 
-#include "mental1104/meta/environment/compiler_support.h"
+#include "mental1104/std/environment/compiler_support.h"
 
 #if M1104_HAS_CXX17
 

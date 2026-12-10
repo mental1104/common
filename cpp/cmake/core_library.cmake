@@ -7,6 +7,15 @@ file(GLOB_RECURSE M1104_CORE_SOURCES CONFIGURE_DEPENDS
 # Web 模块独立链接，不能经递归 glob 混入原有主库或抬高其语言标准。
 list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/web/")
 
+# OS 基类及通用实现只编译一次，具体系统按编译目标选择。
+if(WIN32)
+  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(posix|linux|macos)/")
+elseif(APPLE)
+  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(linux|windows)/")
+else()
+  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(macos|windows)/")
+endif()
+
 # mDNS 的现有公开接口使用 std::optional；低标准构建不编译其 C++17 运行时。
 if(CMAKE_CXX_STANDARD LESS 17)
   list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/network/mdns\\.cpp$")
@@ -79,6 +88,7 @@ else()
 endif()
 target_include_directories(mental1104 PUBLIC
   ${PROJECT_SOURCE_DIR}/include
+  PRIVATE ${PROJECT_SOURCE_DIR}/src
 )
 find_package(Threads REQUIRED)
 target_link_libraries(mental1104 PUBLIC Threads::Threads)
