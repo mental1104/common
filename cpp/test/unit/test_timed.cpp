@@ -4,9 +4,11 @@
 #include <chrono>
 #include <memory>
 #include <regex>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
+#include "mental1104/std/environment/compiler_support.h"
 #include "mental1104/timed.h" // 假设上面的代码保存在 timed.h 中
 
 using ::testing::HasSubstr;
@@ -30,10 +32,24 @@ void dummy_task(int delay_ms) {
   std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
 }
 
-// 测试函数返回值正确性
+/// 最小完整用法：普通函数、捕获 Lambda 自动推导，绑定对象显式指定签名。
 TEST_F(TimedTest, FunctionReturnsCorrectValue) {
-  auto timed_add = mental1104::make_timed(add, "AddFunction");
-  EXPECT_EQ(timed_add(2, 3), 5); // 验证返回值
+    // 普通函数沿用原入口，包装器在当前作用域持有目标与显示名称。
+    auto timed_add = mental1104::make_timed(add, "AddFunction");
+    EXPECT_EQ(timed_add(2, 3), 5);  // 验证返回值
+
+    int bias = 7;
+    /// 捕获值由包装器拥有。
+    /// @param value 要增加偏移量的整数。
+    /// @return 输入与捕获偏移量之和。
+    auto timed_lambda = mental1104::make_timed(
+        [bias](int value) -> int { return bias + value; }, "Captured");
+    EXPECT_EQ(timed_lambda(3), 10);
+
+    // 无法直接推导签名的绑定对象显式声明调用契约。
+    auto timed_bound = mental1104::make_timed<int(int)>(
+        std::bind(add, 4, std::placeholders::_1), "Bound");
+    EXPECT_EQ(timed_bound(6), 10);
 }
 
 // 测试 void 返回值函数的正确性
@@ -223,3 +239,356 @@ TEST_F(TimedTest, ForwardsRvalueReference) {
   timed_void(std::move(void_value));
   EXPECT_EQ(void_value, "void?");
 }
+
+/// 记录目标构造时的复制/移动次数，并维护独立的累计状态。
+struct TimedCountingFunctor {
+    int *copies;
+    int *moves;
+    int total;
+
+    /// 建立计数观测，借用计数器直至全部目标副本销毁。
+    /// @param copies 复制计数器，将由复制构造递增。
+    /// @param moves 移动计数器，将由移动构造递增。
+    TimedCountingFunctor(int &copies, int &moves)
+        : copies(&copies), moves(&moves), total(0) {}
+
+    /// 复制独立累计状态并记录一次复制。
+    /// @param other 有效的源对象，计数器仍由调用方拥有。
+    TimedCountingFunctor(const TimedCountingFunctor &other)
+        : copies(other.copies), moves(other.moves), total(other.total) {
+        ++*this->copies;
+    }
+
+    /// 转入累计状态并记录一次移动。
+    /// @param other 有效的源对象，计数器仍由调用方拥有。
+    TimedCountingFunctor(TimedCountingFunctor &&other) noexcept
+        : copies(other.copies), moves(other.moves), total(other.total) {
+        ++*this->moves;
+    }
+
+    /// 累加输入以观测目标状态保持。
+    /// @param value 本次增加的整数。
+    /// @return 当前累计值。
+    int operator()(int value) {
+        this->total += value;
+        return this->total;
+    }
+};
+
+/// void 仿函数保存独立累计状态，并借用外部整数观测调用结果。
+struct TimedVoidFunctor {
+    int total;
+    int *observed;
+    /// @param observed 用于接收累计结果，须比包装器及其副本存活更久。
+    explicit TimedVoidFunctor(int &observed) : total(0), observed(&observed) {}
+    /// 累计输入并写入外部观测对象。
+    /// @param value 本次增加的整数。
+    void operator()(int value) {
+        this->total += value;
+        *this->observed = this->total;
+    }
+};
+
+/// 重载调用运算符的对象必须通过显式签名入口选择适配方式。
+struct TimedOverloadedFunctor {
+    /// @param value 输入整数。
+    /// @return 增加一后的整数。
+    int operator()(int value) const { return value + 1; }
+    /// @param value 要修改的原始整数。
+    /// @param increment 增量。
+    void operator()(int &value, int increment) const { value += increment; }
+};
+
+/// 独占资源使目标本身不可复制，必须被新入口拒绝。
+struct TimedMoveOnlyFunctor {
+    std::unique_ptr<int> state;
+    /// @param value 输入整数。
+    /// @return 输入值；无需访问用于约束复制能力的独占资源。
+    int operator()(int value) const { return value; }
+};
+
+/// 编译期探测显式入口是否参与重载，无需实例化函数体。
+/// @return 合法适配返回 true_type。
+template <typename Signature, typename F>
+auto can_make_timed(
+    int) -> decltype(mental1104::make_timed<Signature>(std::declval<F>()),
+             std::true_type());
+/// 不匹配显式入口时的探测回退。
+/// @return 非法适配返回 false_type。
+template <typename Signature, typename F>
+std::false_type can_make_timed(...);
+
+/// 探测自动入口是否可推导唯一签名。
+/// @return 合法适配返回 true_type。
+template <typename F>
+auto can_deduce_timed(
+    int) -> decltype(mental1104::make_timed(std::declval<F>()),
+             std::true_type());
+/// 无唯一调用签名或目标不满足存储约束时的回退。
+/// @return 无法推导返回 false_type。
+template <typename F>
+std::false_type can_deduce_timed(...);
+
+/// 新入口的约束应拒绝不可复制目标、不兼容签名和非函数签名。
+TEST_F(TimedTest, CallableConstraints) {
+    static_assert(
+        !decltype(can_make_timed<int(int), TimedMoveOnlyFunctor>(0))::value,
+        "Move-only callables must be rejected");
+    static_assert(!decltype(can_make_timed<int(int), int>(0))::value,
+        "Non-callables must be rejected");
+    static_assert(
+        !decltype(can_make_timed<int(int), decltype(&dummy_task)>(0))::value,
+        "Incompatible return types must be rejected");
+    static_assert(
+        !decltype(can_make_timed<std::string, decltype(&add)>(0))::value,
+        "Non-function signatures must be rejected");
+    // int 在旧函数指针入口中表示返回类型，不能被新约束误伤。
+    static_assert(decltype(can_make_timed<int, decltype(&add)>(0))::value,
+        "Legacy explicit return types must remain supported");
+    EXPECT_TRUE(
+        (decltype(can_make_timed<int(int), TimedCountingFunctor>(0))::value));
+    static_assert(!decltype(can_deduce_timed<TimedMoveOnlyFunctor>(0))::value,
+        "Automatic deduction must reject move-only targets");
+    static_assert(!decltype(can_deduce_timed<TimedOverloadedFunctor>(0))::value,
+        "Overloaded call operators require an explicit signature");
+    using Bound = decltype(std::bind(add, 1, std::placeholders::_1));
+    static_assert(!decltype(can_deduce_timed<Bound>(0))::value,
+        "Bind objects require an explicit signature");
+}
+
+/// 直接传入无捕获 Lambda，并验证 void 和非 void 的自动推导。
+TEST_F(TimedTest, DeducesCapturelessLambdas) {
+    /// @param value 输入整数。
+    /// @return 输入增加一后的值。
+    auto timed_value =
+        mental1104::make_timed([](int value) -> int { return value + 1; });
+    EXPECT_EQ(timed_value(4), 5);
+    /// @param value 将被递增的原对象。
+    auto timed_void = mental1104::make_timed([](int &value) { ++value; });
+    int value = 8;
+    timed_void(value);
+    EXPECT_EQ(value, 9);
+    static_assert(
+        std::is_same<decltype(timed_value), mental1104::Timed<int(int)>>::value,
+        "The lambda signature must be deduced");
+}
+
+/// 可修改捕获状态在调用间保持；包装器复制后拥有独立的值状态。
+TEST_F(TimedTest, CopiesCapturedState) {
+    int initial = 0;
+    /// @param step 累加量。
+    /// @return 包装器自身捕获的累计值。
+    auto timed_value =
+        mental1104::make_timed([initial](int step) mutable -> int {
+            initial += step;
+            return initial;
+        });
+    EXPECT_EQ(timed_value(2), 2);
+    auto value_copy = timed_value;
+    EXPECT_EQ(timed_value(3), 5);
+    EXPECT_EQ(value_copy(4), 6);
+    EXPECT_EQ(initial, 0);
+
+    int observed = 0;
+    /// @param step 累加量；内部值状态独立，外部观测引用显式共享。
+    auto timed_void =
+        mental1104::make_timed([initial, &observed](int step) mutable {
+            initial += step;
+            observed = initial;
+        });
+    timed_void(2);
+    EXPECT_EQ(observed, 2);
+    auto void_copy = timed_void;
+    timed_void(3);
+    EXPECT_EQ(observed, 5);
+    void_copy(4);
+    EXPECT_EQ(observed, 6);
+}
+
+/// 左值目标只复制一次，右值直接转入 std::function，不引入额外目标复制。
+TEST_F(TimedTest, PreservesFunctorStateAndAvoidsExtraCopies) {
+    int copies = 0;
+    int moves = 0;
+    TimedCountingFunctor source(copies, moves);
+    auto timed = mental1104::make_timed(source);
+    EXPECT_EQ(copies, 1);
+    EXPECT_EQ(timed(2), 2);
+    EXPECT_EQ(timed(3), 5);
+    EXPECT_EQ(source.total, 0);
+    auto copied = timed;
+    EXPECT_EQ(copies, 2);
+    EXPECT_EQ(copied(4), 9);
+    EXPECT_EQ(timed(1), 6);
+
+    copies = 0;
+    auto moved = mental1104::make_timed<int(int)>(std::move(source));
+    EXPECT_EQ(copies, 0);
+    EXPECT_GE(moves, 1);
+    EXPECT_EQ(moved(7), 7);
+}
+
+/// void 仿函数也能自动推导，复制包装器后的值状态互相独立。
+TEST_F(TimedTest, CopiesVoidFunctorState) {
+    int observed = 0;
+    TimedVoidFunctor source(observed);
+    auto timed = mental1104::make_timed(source);
+    timed(2);
+    EXPECT_EQ(observed, 2);
+    auto copied = timed;
+    timed(3);
+    EXPECT_EQ(observed, 5);
+    copied(4);
+    EXPECT_EQ(observed, 6);
+    EXPECT_EQ(source.total, 0);
+}
+
+/// std::function 自动推导，std::bind 显式指定签名，两种返回类型均可用。
+TEST_F(TimedTest, AdaptsFunctionAndBindObjects) {
+    std::function<int(int, int)> value_function = add;
+    std::function<void(int)> void_function = dummy_task;
+    auto timed_value = mental1104::make_timed(value_function);
+    auto timed_void = mental1104::make_timed(std::move(void_function));
+    EXPECT_EQ(timed_value(2, 5), 7);
+    timed_void(0);
+
+    auto bound_value = mental1104::make_timed<int(int)>(
+        std::bind(add, std::placeholders::_1, 10));
+    int observed = 1;
+    auto bound_void = mental1104::make_timed<void(int)>(std::bind(
+        TimedOverloadedFunctor(), std::ref(observed), std::placeholders::_1));
+    EXPECT_EQ(bound_value(4), 14);
+    bound_void(5);
+    EXPECT_EQ(observed, 6);
+}
+
+/// 原函数/函数指针、显式返回类型、显式完整签名入口均保持可选择。
+TEST_F(TimedTest, SelectsLegacyAndExplicitOverloads) {
+    auto legacy = mental1104::make_timed<int>(add);
+    auto pointer = mental1104::make_timed(&add);
+    auto explicit_pointer = mental1104::make_timed<int(int, int)>(add);
+    auto legacy_void = mental1104::make_timed(dummy_task);
+    auto explicit_void = mental1104::make_timed<void(int)>(dummy_task);
+    EXPECT_EQ(legacy(1, 2), 3);
+    EXPECT_EQ(pointer(3, 4), 7);
+    EXPECT_EQ(explicit_pointer(5, 6), 11);
+    legacy_void(0);
+    explicit_void(0);
+
+    TimedOverloadedFunctor overloaded;
+    auto value = mental1104::make_timed<int(int)>(overloaded);
+    auto action = mental1104::make_timed<void(int &, int)>(overloaded);
+    EXPECT_EQ(value(5), 6);
+    int target = 4;
+    action(target, 3);
+    EXPECT_EQ(target, 7);
+}
+
+/// 空目标延续 std::function 的异常语义，计时器只输出进入消息。
+TEST_F(TimedTest, EmptyCallablesThrowWithoutExitMessage) {
+    std::function<int(int)> empty_value;
+    std::function<void(int)> empty_void;
+    int (*null_value)(int) = nullptr;
+    void (*null_void)(int) = nullptr;
+    auto value = mental1104::make_timed(empty_value, "EmptyValue");
+    auto action = mental1104::make_timed(empty_void, "EmptyVoid");
+    auto pointer_value = mental1104::make_timed(null_value, "NullValue");
+    auto pointer_void = mental1104::make_timed(null_void, "NullVoid");
+    auto explicit_null = mental1104::make_timed<int(int)>(nullptr, "Null");
+    auto explicit_null_void =
+        mental1104::make_timed<void(int)>(nullptr, "NullVoidExplicit");
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(value(0), std::bad_function_call);
+    EXPECT_THROW(action(0), std::bad_function_call);
+    EXPECT_THROW(pointer_value(0), std::bad_function_call);
+    EXPECT_THROW(pointer_void(0), std::bad_function_call);
+    EXPECT_THROW(explicit_null(0), std::bad_function_call);
+    EXPECT_THROW(explicit_null_void(0), std::bad_function_call);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(output,
+        "Entering EmptyValue\nEntering EmptyVoid\n"
+        "Entering NullValue\nEntering NullVoid\nEntering Null\nEntering "
+        "NullVoidExplicit\n");
+}
+
+/// 新工厂保持参数转发，并让目标异常原样穿过两种包装器。
+TEST_F(TimedTest, GenericFactoriesForwardArgumentsAndExceptions) {
+    int offset = 2;
+    /// @param value 按值接收非空独占资源。
+    /// @return 资源值与偏移量之和。
+    auto value =
+        mental1104::make_timed([offset](std::unique_ptr<int> value) -> int {
+            return *value + offset;
+        });
+    EXPECT_EQ(value(std::unique_ptr<int>(new int(5))), 7);
+    int observed = 0;
+    /// @param value 按值接收非空独占资源并保存其值。
+    auto action = mental1104::make_timed<void(std::unique_ptr<int>)>(
+        [&observed](std::unique_ptr<int> value) { observed = *value; });
+    action(std::unique_ptr<int>(new int(9)));
+    EXPECT_EQ(observed, 9);
+
+    /// @return 不返回，始终抛出目标异常。
+    auto throwing_value = mental1104::make_timed(
+        []() -> int { throw std::runtime_error("target failure"); },
+        "ThrowsValue");
+    /// 始终抛出目标异常。
+    auto throwing_void = mental1104::make_timed(
+        []() { throw std::runtime_error("target failure"); }, "ThrowsVoid");
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(throwing_value(), std::runtime_error);
+    EXPECT_THROW(throwing_void(), std::runtime_error);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(output, "Entering ThrowsValue\nEntering ThrowsVoid\n");
+}
+
+/// 新入口同样保留可写左值、只读左值和右值引用的身份及副作用。
+TEST_F(TimedTest, GenericFactoriesPreserveReferenceCategories) {
+    const int increment = 3;
+    int target = 2;
+    std::string text = "value";
+    /// 更新调用方对象并返回只读参数身份。
+    /// @param target 可写整数引用，将增加 increment。
+    /// @param increment 只读整数引用，不复制原对象。
+    /// @param text 字符串右值引用，将追加字符。
+    /// @return increment 的借用地址，不转移所有权。
+    auto value = mental1104::make_timed([](int &target, const int &increment,
+                                            std::string &&text) -> const int * {
+        target += increment;
+        text += "!";
+        return &increment;
+    });
+    EXPECT_EQ(value(target, increment, std::move(text)), &increment);
+    EXPECT_EQ(target, 5);
+    EXPECT_EQ(text, "value!");
+
+    const int *observed = nullptr;
+    /// 更新调用方对象并通过捕获引用记录只读参数身份。
+    /// @param target 可写整数引用，将增加 increment。
+    /// @param increment 只读整数引用，不复制原对象。
+    /// @param text 字符串右值引用，将追加字符。
+    auto action =
+        mental1104::make_timed<void(int &, const int &, std::string &&)>(
+            [&observed](int &target, const int &increment, std::string &&text) {
+                target += increment;
+                text += "?";
+                observed = &increment;
+            });
+    action(target, increment, std::move(text));
+    EXPECT_EQ(observed, &increment);
+    EXPECT_EQ(target, 8);
+    EXPECT_EQ(text, "value!?");
+}
+
+#if M1104_HAS_CXX14
+/// 泛型 Lambda 无需自动推导，使用显式签名选择实例化方式。
+TEST_F(TimedTest, ExplicitSignatureSupportsGenericLambdas) {
+    /// @param value 输入值。
+    /// @return 输入增加一后的值。
+    auto generic = [](auto value) { return value + 1; };
+    auto value = mental1104::make_timed<int(int)>(generic);
+    // std::function<void(int)> 按标准语义丢弃目标返回值。
+    auto action = mental1104::make_timed<void(int)>(generic);
+    EXPECT_EQ(value(5), 6);
+    action(5);
+}
+#endif
