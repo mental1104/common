@@ -584,6 +584,156 @@ TEST_F(TimedTest, GenericFactoriesPreserveReferenceCategories) {
     EXPECT_EQ(text, "value!?");
 }
 
+/// 引用转换测试中的基类对象。
+struct TimedReturnBase {
+    int value;
+};
+
+/// 派生对象到基类的引用转换无需生成临时对象。
+struct TimedReturnDerived : TimedReturnBase {};
+
+/// 用户定义转换可以返回稳定引用，但无法仅凭可转换性证明其通用安全性。
+struct TimedReferenceProxy {
+    int *value;
+    /// @return 借用原整数的引用，不转移所有权。
+    operator int &() const { return *this->value; }
+};
+
+/// 普通值保持原返回语义，move-only 值将所有权传回调用方。
+TEST_F(TimedTest, ReturnsValuesAndMoveOnlyValues) {
+    /// @return 新的字符串值，所有权属于调用方。
+    auto value =
+        mental1104::make_timed([]() -> std::string { return "result"; });
+    EXPECT_EQ(value(), "result");
+
+    int target = 17;
+    /// @return 新建的独占资源，所有权转移给调用方。
+    auto owned = mental1104::make_timed([&target]() -> std::unique_ptr<int> {
+        return std::unique_ptr<int>(new int(target));
+    });
+    std::unique_ptr<int> result = owned();
+    ASSERT_NE(result, nullptr);
+    EXPECT_EQ(*result, 17);
+    EXPECT_NE(result.get(), &target);
+}
+
+/// 返回的左值引用保持对象身份，允许通过可写引用修改原对象。
+TEST_F(TimedTest, ReturnsLvalueAndConstLvalueReferences) {
+    int target = 11;
+    /// @return 借用 target 的可写引用，target 必须比调用结果存活更久。
+    auto value =
+        mental1104::make_timed([&target]() -> int & { return target; });
+    int &result = value();
+    EXPECT_EQ(&result, &target);
+    result = 23;
+    EXPECT_EQ(target, 23);
+
+    /// @return 借用 target 的只读引用，不延长其生命周期。
+    auto const_value =
+        mental1104::make_timed([&target]() -> const int & { return target; });
+    const int &const_result = const_value();
+    EXPECT_EQ(&const_result, &target);
+
+    // 显式增加 const 仍直接绑定原对象，不创建整数副本。
+    auto added_const = mental1104::make_timed<const int &()>(value);
+    EXPECT_EQ(&added_const(), &target);
+}
+
+/// 具名右值引用在低版本 C++ 下也能保持返回类别和原对象身份。
+TEST_F(TimedTest, ReturnsRvalueReferences) {
+    std::string target = "original";
+    /// @return 借用 target 的右值引用，不移动对象也不延长其生命周期。
+    auto value = mental1104::make_timed(
+        [&target]() -> std::string && { return std::move(target); });
+    std::string &&result = value();
+    EXPECT_EQ(&result, &target);
+    result += "!";
+    EXPECT_EQ(target, "original!");
+
+    auto explicit_value = mental1104::make_timed < std::string && () > (value);
+    std::string &&explicit_result = explicit_value();
+    EXPECT_EQ(&explicit_result, &target);
+}
+
+/// 安全的派生到基类、加 const 及右值引用转换保留基类子对象身份。
+TEST_F(TimedTest, PreservesSafeReferenceConversions) {
+    TimedReturnDerived target;
+    target.value = 31;
+    /// @return 借用派生对象的可写引用。
+    auto source = [&target]() -> TimedReturnDerived & { return target; };
+    auto base = mental1104::make_timed<TimedReturnBase &()>(source);
+    auto const_base = mental1104::make_timed<const TimedReturnBase &()>(source);
+    EXPECT_EQ(&base(), static_cast<TimedReturnBase *>(&target));
+    EXPECT_EQ(&const_base(), static_cast<const TimedReturnBase *>(&target));
+    base().value = 47;
+    EXPECT_EQ(target.value, 47);
+    // std::function 的 INVOKE 成员指针适配同样能返回稳定的成员引用。
+    auto member = mental1104::make_timed<int &(TimedReturnBase &)>(
+        &TimedReturnBase::value);
+    EXPECT_EQ(&member(target), &target.value);
+
+    /// @return 借用派生对象的右值引用，不移动所指对象。
+    auto rvalue_source = [&target]() -> TimedReturnDerived && {
+        return std::move(target);
+    };
+    auto rvalue_base =
+        mental1104::make_timed < TimedReturnBase && () > (rvalue_source);
+    TimedReturnBase &&result = rvalue_base();
+    EXPECT_EQ(&result, static_cast<TimedReturnBase *>(&target));
+}
+
+/// 显式引用签名不得把按值结果或转换生成的临时对象伪装成持久引用。
+TEST_F(TimedTest, RejectsUnsafeReferenceReturnAdaptations) {
+    using Value = int (*)();
+    using Lvalue = int &(*)();
+    using ConstLvalue = const int &(*)();
+    using Rvalue = int && (*)();
+    using Derived = TimedReturnDerived &(*)();
+    using Proxy = TimedReferenceProxy &(*)();
+    static_assert(!decltype(can_make_timed<const int &(), Value>(0))::value,
+        "Values must not bind to reference return signatures");
+    static_assert(!decltype(can_make_timed < int && (), Value > (0))::value,
+        "Values must not bind to rvalue reference return signatures");
+    static_assert(!decltype(can_make_timed<const double &(), Lvalue>(0))::value,
+        "Numeric conversions must not create reference-bound temporaries");
+    static_assert(!decltype(can_make_timed < double && (), Rvalue > (0))::value,
+        "Numeric rvalue reference conversions must not create temporaries");
+    static_assert(!decltype(can_make_timed<int &(), ConstLvalue>(0))::value,
+        "Reference conversions must not remove const");
+    static_assert(!decltype(can_make_timed < int && (), Lvalue > (0))::value,
+        "Lvalues must not become rvalue references");
+    static_assert(!decltype(can_make_timed<int &(), Proxy>(0))::value,
+        "User-defined conversions are conservatively rejected");
+    static_assert(decltype(can_make_timed<const int &(), Lvalue>(0))::value,
+        "Adding const must preserve reference compatibility");
+    static_assert(decltype(can_make_timed < int && (), Rvalue > (0))::value,
+        "Matching rvalue references must be accepted");
+    static_assert(
+        decltype(can_make_timed<TimedReturnBase &(), Derived>(0))::value,
+        "Derived-to-base references must be accepted");
+    static_assert(
+        decltype(can_make_timed<const int &(), std::nullptr_t>(0))::value,
+        "An empty target is safe because invocation throws");
+    EXPECT_TRUE((decltype(can_make_timed<int(), Value>(0))::value));
+}
+
+/// 引用返回目标抛出的异常继续传播，失败时只输出进入消息。
+TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
+    /// @return 不返回引用，始终抛出目标异常。
+    auto lvalue = mental1104::make_timed(
+        []() -> int & { throw std::runtime_error("reference failure"); },
+        "LvalueFailure");
+    /// @return 不返回引用，始终抛出目标异常。
+    auto rvalue = mental1104::make_timed(
+        []() -> int && { throw std::runtime_error("reference failure"); },
+        "RvalueFailure");
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(lvalue(), std::runtime_error);
+    EXPECT_THROW(rvalue(), std::runtime_error);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(output, "Entering LvalueFailure\nEntering RvalueFailure\n");
+}
+
 #if M1104_HAS_CXX14
 /// 泛型 Lambda 无需自动推导，使用显式签名选择实例化方式。
 TEST_F(TimedTest, ExplicitSignatureSupportsGenericLambdas) {
