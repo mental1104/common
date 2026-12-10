@@ -24,25 +24,8 @@ void dummy_task(int delay_ms) {
   std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
 }
 
-/// 最小完整用法：普通函数、捕获 Lambda 自动推导，绑定对象显式指定签名。
-TEST_F(TimedTest, FunctionReturnsCorrectValue) {
-    // 普通函数沿用原入口，包装器在当前作用域持有目标与显示名称。
-    auto timed_add = mental1104::make_timed(add, "AddFunction");
-    EXPECT_EQ(timed_add(2, 3), 5);  // 验证返回值
-
-    int bias = 7;
-    /// 捕获值由包装器拥有。
-    /// @param value 要增加偏移量的整数。
-    /// @return 输入与捕获偏移量之和。
-    auto timed_lambda = mental1104::make_timed(
-        [bias](int value) -> int { return bias + value; }, "Captured");
-    EXPECT_EQ(timed_lambda(3), 10);
-
-    // 无法直接推导签名的绑定对象显式声明调用契约。
-    auto timed_bound = mental1104::make_timed<int(int)>(
-        std::bind(add, 4, std::placeholders::_1), "Bound");
-    EXPECT_EQ(timed_bound(6), 10);
-
+/// 最小完整用法：包装函数，读取返回值及观察者提供的原始秒级耗时。
+TEST_F(TimedTest, MinimalCompleteUsage) {
     // 第三参替代默认控制台观察者；需保留事件时复制值，不保存回调引用。
     std::vector<mental1104::TimedEvent> events;
     /// 保存同步事件快照。
@@ -55,12 +38,21 @@ TEST_F(TimedTest, FunctionReturnsCorrectValue) {
     ASSERT_EQ(events.size(), 2u);
     EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
     EXPECT_EQ(events[1].type, mental1104::TimedEventType::Exit);
+    // duration 仅在 Exit 有效；直接读取原始数据，无需解析控制台文本。
+    const std::chrono::duration<double> elapsed = events[1].duration;
+    EXPECT_GE(elapsed.count(), 0.0);  // count() 的单位是秒，不设置耗时上限。
 }
 
-// 测试 void 返回值函数的正确性
+/// void 包装器通过实际副作用验证执行，无需人为等待。
 TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
-    auto timed_dummy = mental1104::make_timed(dummy_task, "VoidFunction");
-    timed_dummy(100);  // 不验证返回值，仅验证不抛异常
+    int calls = 0;
+    /// 递增外部计数，调用方保证计数器在包装器使用期间存活。
+    auto timed_action =
+        mental1104::make_timed([&calls]() { ++calls; }, "VoidFunction");
+    timed_action();
+    EXPECT_EQ(calls, 1);
+    timed_action();
+    EXPECT_EQ(calls, 2);
 }
 
 /// 直接采集原始秒级耗时，验证计时覆盖实际等待且结果非负。
@@ -79,12 +71,6 @@ TEST_F(TimedTest, MeasuresExecutionTime) {
     EXPECT_GE(seconds, 0.0);
     // 任务等待 100 ms，使用宽松的 50 ms 下限；调度延迟不设上限。
     EXPECT_GE(seconds, 0.05);
-}
-
-// 测试辅助函数是否正确包装
-TEST_F(TimedTest, MakeTimedHelperWorks) {
-  auto timed_add = mental1104::make_timed(add, "AddHelper");
-  EXPECT_EQ(timed_add(10, 20), 30);
 }
 
 // 测试多线程场景

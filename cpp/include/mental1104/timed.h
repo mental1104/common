@@ -1,5 +1,5 @@
-#ifndef __MENTAL1104_TIMED
-#define __MENTAL1104_TIMED
+#ifndef MENTAL1104_TIMED_H
+#define MENTAL1104_TIMED_H
 
 #include <chrono>
 #include <cstddef>
@@ -15,6 +15,7 @@ namespace mental1104 {
 template <typename T> class Timed;
 
 /// 同步观测事件类型；目标抛出异常时仅发送 Enter。
+/// Exit 仅表示目标正常返回，不保证后续返回值传递或调用方接收结果必然成功。
 enum class TimedEventType { Enter, Exit };
 
 /// 一次计时通知的拥有值快照；duration 仅在 Exit 有效，Enter 中置零。
@@ -286,4 +287,4 @@ auto make_timed(F &&func, const std::string &name = std::string())
 }
 }  // namespace mental1104
 
-#endif
+#endif // MENTAL1104_TIMED_H
