@@ -1,17 +1,17 @@
-#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <iostream>
 #include <memory>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "mental1104/std/environment/compiler_support.h"
 #include "mental1104/timed.h" // 假设上面的代码保存在 timed.h 中
-
-using ::testing::HasSubstr;
 
 class TimedTest : public ::testing::Test {
 protected:
@@ -50,36 +50,43 @@ TEST_F(TimedTest, FunctionReturnsCorrectValue) {
     auto timed_bound = mental1104::make_timed<int(int)>(
         std::bind(add, 4, std::placeholders::_1), "Bound");
     EXPECT_EQ(timed_bound(6), 10);
+
+    // 第三参替代默认控制台观察者；需保留事件时复制值，不保存回调引用。
+    std::vector<mental1104::TimedEvent> events;
+    /// 保存同步事件快照。
+    /// @param event 只在当前回调内有效的借用事件。
+    auto observed = mental1104::make_timed(
+        add, "Observed", [&events](const mental1104::TimedEvent &event) {
+            events.push_back(event);
+        });
+    EXPECT_EQ(observed(2, 5), 7);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
+    EXPECT_EQ(events[1].type, mental1104::TimedEventType::Exit);
 }
 
 // 测试 void 返回值函数的正确性
 TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
-  auto timed_dummy = mental1104::make_timed(dummy_task, "VoidFunction");
-  timed_dummy(100); // 不验证返回值，仅验证不抛异常
+    auto timed_dummy = mental1104::make_timed(dummy_task, "VoidFunction");
+    timed_dummy(100);  // 不验证返回值，仅验证不抛异常
 }
 
-/// 解析秒级耗时，验证计时覆盖实际等待且结果非负。
+/// 直接采集原始秒级耗时，验证计时覆盖实际等待且结果非负。
 TEST_F(TimedTest, MeasuresExecutionTime) {
-  auto timed_dummy = mental1104::make_timed(dummy_task, "TimedTask");
-
-  // 捕获标准输出
-  testing::internal::CaptureStdout();
-  timed_dummy(100);
-  std::string output = testing::internal::GetCapturedStdout();
-
-  // 验证输出日志包含时间
-  EXPECT_THAT(output, HasSubstr("Entering TimedTask"));
-  EXPECT_THAT(output, HasSubstr("Exiting TimedTask with "));
-
-  // 解析实际输出，避免只有消息前缀正确却没有有效计时结果。
-  std::smatch match;
-  ASSERT_TRUE(std::regex_search(
-      output, match,
-      std::regex("Exiting TimedTask with ([+-]?[0-9]+\\.[0-9]+) seconds\n")));
-  const double seconds = std::stod(match[1].str());
-  EXPECT_GE(seconds, 0.0);
-  // 任务等待 100 ms，使用宽松的 50 ms 下限；调度延迟不设上限。
-  EXPECT_GE(seconds, 0.05);
+    std::vector<mental1104::TimedEvent> events;
+    /// @param event 同步事件，复制后用于校验名称、顺序和原始耗时。
+    auto timed_dummy = mental1104::make_timed(dummy_task, "TimedTask",
+        [&events](
+            const mental1104::TimedEvent &event) { events.push_back(event); });
+    timed_dummy(100);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
+    EXPECT_EQ(events[1].type, mental1104::TimedEventType::Exit);
+    EXPECT_EQ(events[1].name, "TimedTask");
+    const double seconds = events[1].duration.count();
+    EXPECT_GE(seconds, 0.0);
+    // 任务等待 100 ms，使用宽松的 50 ms 下限；调度延迟不设上限。
+    EXPECT_GE(seconds, 0.05);
 }
 
 // 测试辅助函数是否正确包装
@@ -467,12 +474,17 @@ TEST_F(TimedTest, SelectsLegacyAndExplicitOverloads) {
     // 旧入口允许显式指定返回类型及全部参数，void 专用入口指定参数包。
     auto legacy_full = mental1104::make_timed<int, int, int>(add);
     auto legacy_void_args = mental1104::make_timed<int>(dummy_task);
+    using LegacyFactory = mental1104::Timed<int(int, int)> (*)(
+        int (*)(int, int), const std::string &);
+    LegacyFactory factory = &mental1104::make_timed<int, int, int>;
+    auto from_factory_pointer = factory(add, "FactoryPointer");
     auto pointer = mental1104::make_timed(&add);
     auto explicit_pointer = mental1104::make_timed<int(int, int)>(add);
     auto legacy_void = mental1104::make_timed(dummy_task);
     auto explicit_void = mental1104::make_timed<void(int)>(dummy_task);
     EXPECT_EQ(legacy(1, 2), 3);
     EXPECT_EQ(legacy_full(7, 8), 15);
+    EXPECT_EQ(from_factory_pointer(8, 9), 17);
     EXPECT_EQ(pointer(3, 4), 7);
     EXPECT_EQ(explicit_pointer(5, 6), 11);
     legacy_void(0);
@@ -732,6 +744,252 @@ TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
     EXPECT_THROW(rvalue(), std::runtime_error);
     const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_EQ(output, "Entering LvalueFailure\nEntering RvalueFailure\n");
+}
+
+/// 所有工厂入口都能选择实例观察者，显式空回调完全禁用通知。
+TEST_F(TimedTest, ObserverSelectionAndDisabledNotifications) {
+    std::vector<mental1104::TimedEvent> events;
+    /// @param event 当前借用事件，保存独立快照。
+    mental1104::TimedObserver observer =
+        [&events](
+            const mental1104::TimedEvent &event) { events.push_back(event); };
+    auto pointer =
+        mental1104::make_timed<int, int, int>(add, "Pointer", observer);
+    auto action = mental1104::make_timed<int>(dummy_task, "Void", observer);
+    auto explicit_value = mental1104::make_timed<int(int)>(
+        std::bind(add, 2, std::placeholders::_1), "Explicit", observer);
+    /// @param value 输入整数。
+    /// @return 输入增加一后的值。
+    auto deduced = mental1104::make_timed(
+        [](int value) -> int { return value + 1; }, "Deduced", observer);
+    auto disabled =
+        mental1104::make_timed(add, "Disabled", mental1104::TimedObserver());
+    auto disabled_void =
+        mental1104::make_timed<void(int)>(dummy_task, "DisabledVoid", {});
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(pointer(1, 2), 3);
+    action(0);
+    EXPECT_EQ(explicit_value(3), 5);
+    EXPECT_EQ(deduced(4), 5);
+    EXPECT_EQ(disabled(5, 6), 11);
+    disabled_void(0);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(output.empty());
+    ASSERT_EQ(events.size(), 8u);
+    EXPECT_EQ(events[0].name, "Pointer");
+    EXPECT_EQ(events[2].name, "Void");
+    EXPECT_EQ(events[4].name, "Explicit");
+    EXPECT_EQ(events[6].name, "Deduced");
+}
+
+/// 观察者可抛任意异常，正常结果、引用身份和目标异常仍由目标决定。
+TEST_F(TimedTest, ObserverExceptionsAreBestEffort) {
+    int notifications = 0;
+    /// @param event 当前事件；Enter/Exit 都模拟观测失败。
+    mental1104::TimedObserver throwing = [&notifications](
+                                             const mental1104::TimedEvent &) {
+        ++notifications;
+        throw std::bad_alloc();
+    };
+    auto value = mental1104::make_timed(add, "Value", throwing);
+    auto action = mental1104::make_timed(dummy_task, "Void", throwing);
+    int target = 7;
+    /// @return 借用 target，观测失败不应影响引用身份。
+    auto reference = mental1104::make_timed(
+        [&target]() -> int & { return target; }, "Reference", throwing);
+    /// @return 独占资源，所有权转移给调用方。
+    auto owned = mental1104::make_timed(
+        []() -> std::unique_ptr<int> {
+            return std::unique_ptr<int>(new int(9));
+        },
+        "Owned", throwing);
+    EXPECT_EQ(value(2, 3), 5);
+    EXPECT_NO_THROW(action(0));
+    EXPECT_EQ(&reference(), &target);
+    std::unique_ptr<int> result = owned();
+    ASSERT_NE(result, nullptr);
+    EXPECT_EQ(*result, 9);
+    EXPECT_EQ(notifications, 8);
+
+    /// @return 不返回，目标异常必须穿过失败的 Enter 通知。
+    auto failure = mental1104::make_timed(
+        []() -> int { throw std::logic_error("target failure"); }, "Failure",
+        throwing);
+    EXPECT_THROW(failure(), std::logic_error);
+    EXPECT_EQ(notifications, 9);  // 目标失败后不发送 Exit。
+}
+
+/// 观察者按实例复制；值捕获状态独立，显式引用捕获仍共享观测容器。
+TEST_F(TimedTest, CopiesObserverStatePerInstance) {
+    std::vector<int> seen;
+    int sequence = 0;
+    /// @param event 当前事件；每次通知递增本实例的值状态。
+    mental1104::TimedObserver observer =
+        [sequence, &seen](const mental1104::TimedEvent &) mutable {
+            seen.push_back(++sequence);
+        };
+    auto first = mental1104::make_timed(dummy_task, "First", observer);
+    first(0);
+    auto copied = first;
+    first(0);
+    copied(0);
+    EXPECT_EQ(seen, (std::vector<int>{1, 2, 3, 4, 3, 4}));
+}
+
+/// 用壁钟总耗时减去原始目标耗时，确认同步观察者开销位于计时区间外。
+TEST_F(TimedTest, ObserverTimeIsExcluded) {
+    std::chrono::duration<double> observer_time(0);
+    std::chrono::duration<double> measured(0);
+    int notifications = 0;
+    /// @param event Exit 时保存原始耗时，两种事件都模拟慢观察者。
+    auto observer = [&observer_time, &measured, &notifications](
+                        const mental1104::TimedEvent &event) {
+        const auto start = std::chrono::steady_clock::now();
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        if (event.type == mental1104::TimedEventType::Exit) {
+            measured = event.duration;
+        }
+        ++notifications;
+        observer_time += std::chrono::steady_clock::now() - start;
+    };
+    auto timed = mental1104::make_timed(dummy_task, "Measured", observer);
+    const auto start = std::chrono::steady_clock::now();
+    timed(0);
+    const std::chrono::duration<double> total =
+        std::chrono::steady_clock::now() - start;
+    EXPECT_EQ(notifications, 2);
+    EXPECT_GE(measured.count(), 0.0);
+    // 不给目标或墙钟设置上限，只检查已知观测时间没有被计入目标区间。
+    EXPECT_GE((total - measured).count(), observer_time.count() * 0.9);
+}
+
+/// 恢复测试临时改变的 cout 缓冲区、格式、状态和异常掩码。
+class TimedCoutGuard {
+    std::streambuf *buffer = std::cout.rdbuf();
+    std::ios::fmtflags flags = std::cout.flags();
+    std::streamsize precision = std::cout.precision();
+    std::streamsize width = std::cout.width();
+    char fill = std::cout.fill();
+    std::ios::iostate state = std::cout.rdstate();
+    std::ios::iostate exceptions = std::cout.exceptions();
+
+public:
+    /// 在退出作用域时恢复 cout，避免测试之间泄漏流状态。
+    ~TimedCoutGuard() {
+        std::cout.exceptions(std::ios::goodbit);
+        std::cout.rdbuf(this->buffer);
+        std::cout.clear(this->state);
+        std::cout.flags(this->flags);
+        std::cout.precision(this->precision);
+        std::cout.width(this->width);
+        std::cout.fill(this->fill);
+        std::cout.exceptions(this->exceptions);
+    }
+};
+
+/// 模拟控制台底层写入异常。
+class TimedFailingBuffer : public std::streambuf {
+protected:
+    /// @param data 不读取的消息缓冲区。
+    /// @param size 不读取的消息长度。
+    /// @return 不返回，模拟底层写入异常。
+    std::streamsize xsputn(const char *, std::streamsize) override {
+        throw std::runtime_error("output failure");
+    }
+};
+
+/// 默认控制台观察者独立格式化，保留调用方的 cout 格式状态。
+TEST_F(TimedTest, DefaultObserverPreservesStreamFormatting) {
+    TimedCoutGuard restore;
+    std::cout.setf(std::ios::scientific, std::ios::floatfield);
+    std::cout.precision(3);
+    std::cout.width(17);
+    std::cout.fill('#');
+    const std::ios::fmtflags flags = std::cout.flags();
+    auto timed = mental1104::make_timed(add, "Format");
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(timed(1, 2), 3);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(std::cout.flags(), flags);
+    EXPECT_EQ(std::cout.precision(), 3);
+    EXPECT_EQ(std::cout.width(), 17);
+    EXPECT_EQ(std::cout.fill(), '#');
+    EXPECT_TRUE(std::regex_match(
+        output, std::regex("Entering Format\nExiting Format with "
+                           "[0-9]+\\.[0-9]{10} seconds\n")));
+}
+
+/// 底层输出异常也不能改变目标的返回值或原始异常。
+TEST_F(TimedTest, ConsoleOutputExceptionsAreIsolated) {
+    TimedFailingBuffer failing;
+    TimedCoutGuard restore;
+    std::cout.rdbuf(&failing);
+    std::cout.exceptions(std::ios::badbit | std::ios::failbit);
+    auto timed = mental1104::make_timed(add, "Failure");
+    EXPECT_EQ(timed(2, 3), 5);
+    /// 始终抛出目标异常。
+    auto target_failure = mental1104::make_timed(
+        []() { throw std::logic_error("target failure"); });
+    EXPECT_THROW(target_failure(), std::logic_error);
+}
+
+/// 多线程消息可交错排序，但同一条 Enter/Exit 消息必须完整。
+TEST_F(TimedTest, ConsoleMessagesRemainCompleteAcrossThreads) {
+    testing::internal::CaptureStdout();
+    std::vector<std::thread> workers;
+    for (int worker = 0; worker < 4; ++worker) {
+        /// 每个线程持有自己的默认包装器，连续执行多次以形成输出竞争。
+        workers.emplace_back([worker]() {
+            auto timed = mental1104::make_timed(
+                dummy_task, "Worker" + std::to_string(worker));
+            for (int call = 0; call < 16; ++call) {
+                timed(0);
+            }
+        });
+    }
+    for (auto &worker : workers) {
+        worker.join();
+    }
+    const std::string output = testing::internal::GetCapturedStdout();
+    std::istringstream lines(output);
+    const std::regex enter("Entering Worker([0-3])");
+    const std::regex exit(
+        "Exiting Worker([0-3]) with [0-9]+\\.[0-9]{10} seconds");
+    int enters[4] = {};
+    int exits[4] = {};
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::smatch match;
+        if (std::regex_match(line, match, enter)) {
+            ++enters[std::stoi(match[1].str())];
+        } else if (std::regex_match(line, match, exit)) {
+            ++exits[std::stoi(match[1].str())];
+        } else {
+            ADD_FAILURE() << line;
+        }
+    }
+    for (int worker = 0; worker < 4; ++worker) {
+        EXPECT_EQ(enters[worker], 16);
+        EXPECT_EQ(exits[worker], 16);
+    }
+}
+
+/// 用户观察者可同步触发默认控制台观察者，不会被模块输出锁阻塞。
+TEST_F(TimedTest, ObserverCanReenterConsole) {
+    auto inner = mental1104::make_timed(dummy_task, "Inner");
+    /// @param event Enter 时重入默认观察者。
+    auto outer = mental1104::make_timed(
+        dummy_task, "Outer", [&inner](const mental1104::TimedEvent &event) {
+            if (event.type == mental1104::TimedEventType::Enter) {
+                inner(0);
+            }
+        });
+    testing::internal::CaptureStdout();
+    outer(0);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(std::regex_match(
+        output, std::regex("Entering Inner\nExiting Inner with "
+                           "[0-9]+\\.[0-9]{10} seconds\n")));
 }
 
 #if M1104_HAS_CXX14
