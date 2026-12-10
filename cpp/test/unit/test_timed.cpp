@@ -11,18 +11,10 @@
 #include <vector>
 
 #include "mental1104/std/environment/compiler_support.h"
-#include "mental1104/timed.h" // 假设上面的代码保存在 timed.h 中
+#include "mental1104/timed.h"
 
-class TimedTest : public ::testing::Test {
-protected:
-  void SetUp() override {
-    // 在测试前准备工作
-  }
-
-  void TearDown() override {
-    // 在测试后清理工作
-  }
-};
+/// Timed 行为测试共享的框架入口，无额外准备或清理状态。
+class TimedTest : public ::testing::Test {};
 
 // 一个简单的函数：用于返回一个加法结果
 int add(int a, int b) { return a + b; }
@@ -990,6 +982,22 @@ TEST_F(TimedTest, ObserverCanReenterConsole) {
     EXPECT_TRUE(std::regex_match(
         output, std::regex("Entering Inner\nExiting Inner with "
                            "[0-9]+\\.[0-9]{10} seconds\n")));
+}
+
+/// noexcept callable 的推导保持值/void 行为，包装器本身仍可报告空目标异常。
+TEST_F(TimedTest, DeducesNoexceptSignatures) {
+    /// @param value 输入整数。
+    /// @return 输入增加一后的值。
+    auto callable = [](int value) noexcept -> int { return value + 1; };
+    auto value = mental1104::make_timed(callable);
+    auto pointer = mental1104::make_timed(+callable);
+    EXPECT_EQ(value(4), 5);
+    EXPECT_EQ(pointer(5), 6);
+    /// @param value 要修改的原对象。
+    auto action = mental1104::make_timed([](int &value) noexcept { ++value; });
+    int target = 3;
+    action(target);
+    EXPECT_EQ(target, 4);
 }
 
 #if M1104_HAS_CXX14

@@ -27,6 +27,13 @@ if(M1104_BUILD_TESTING_ASSETS)
 endif()
 
 set(TEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/test/unit)
+add_executable(test_callable_consumer "${TEST_DIR}/callable_consumer.cc")
+target_link_libraries(test_callable_consumer PRIVATE mental1104)
+set_target_properties(test_callable_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_callable_consumer COMMAND test_callable_consumer)
+set_tests_properties(test_callable_consumer PROPERTIES LABELS unit)
+
 file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "${TEST_DIR}/*.cpp")
 list(LENGTH TEST_FILES _TEST_COUNT)
 message(STATUS "Collected ${_TEST_COUNT} unit test files under ${TEST_DIR} (recursive)")
