@@ -8,6 +8,9 @@
 #include <typeinfo>
 
 namespace mental1104 {
+/// 主模板声明；函数类型的包装由下方偏特化实现。
+template <typename T> class Timed;
+
 namespace detail {
 /// 输出计时包装器的进入消息。
 /// @param name 调用期间有效的函数显示名称。
@@ -19,12 +22,11 @@ void print_timed_exit(const std::string &label, double seconds);
 } // namespace detail
 
 static std::mutex time_mutex;
-// 主模板声明
-template <typename T> class Timed;
 
 // 针对函数类型 T = R(Args...) 的部分特化
 /// 包装具有确定参数和返回类型的函数；输出由已编译核心提供。
-template <typename R, typename... Args> class Timed<R(Args...)> {
+template <typename R, typename... Args>
+class Timed<R(Args...)> {
 public:
   /// 执行被包装函数并在正常返回时输出耗时，异常继续传播。
   /// @param args 传给被包装函数的参数，沿用既有传值语义。
