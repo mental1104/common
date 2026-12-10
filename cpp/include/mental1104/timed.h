@@ -3,7 +3,6 @@
 
 #include <chrono>
 #include <functional>
-#include <mutex>
 #include <string>
 #include <typeinfo>
 
@@ -20,8 +19,6 @@ void print_timed_enter(const std::string &name);
 /// @param seconds 本次执行耗时，单位为秒。
 void print_timed_exit(const std::string &label, double seconds);
 } // namespace detail
-
-static std::mutex time_mutex;
 
 // 针对函数类型 T = R(Args...) 的部分特化
 /// 包装具有确定参数和返回类型的函数；输出由已编译核心提供。
@@ -79,18 +76,24 @@ private:
                                       const std::string &name);
 };
 
+/// 创建返回值函数的计时包装器。
+/// @param func 被包装的函数指针，调用包装器时必须有效。
+/// @param name 函数显示名称，复制到包装器；默认使用空名称。
+/// @return 按值返回持有函数和名称的计时包装器。
 template <typename R, typename... Args>
 Timed<R(Args...)> make_timed(R (*func)(Args...),
                              const std::string &name = std::string()) {
-  std::lock_guard<std::mutex> guard(time_mutex);
   return Timed<R(Args...)>(std::function<R(Args...)>(func), name);
 }
 
 // 针对返回类型为void的函数的辅助函数
+/// 创建无返回值函数的计时包装器。
+/// @param func 被包装的函数指针，调用包装器时必须有效。
+/// @param name 函数显示名称，复制到包装器；默认使用空名称。
+/// @return 按值返回持有函数和名称的计时包装器。
 template <typename... Args>
 Timed<void(Args...)> make_timed(void (*func)(Args...),
                                 const std::string &name = std::string()) {
-  std::lock_guard<std::mutex> guard(time_mutex);
   return Timed<void(Args...)>(std::function<void(Args...)>(func), name);
 }
 } // namespace mental1104
