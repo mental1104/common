@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <typeinfo>
+#include <utility>
 
 namespace mental1104 {
 /// 主模板声明；函数类型的包装由下方偏特化实现。
@@ -30,12 +31,12 @@ template <typename R, typename... Args>
 class Timed<R(Args...)> {
 public:
   /// 执行被包装函数并在正常返回时输出耗时，异常继续传播。
-  /// @param args 传给被包装函数的参数，沿用既有传值语义。
+  /// @param args 按声明类型接收参数；值参数向被包装函数移动，引用保留原引用类别。
   /// @return 被包装函数返回的值。
   R operator()(Args... args) {
     detail::print_timed_enter(this->name);
     auto start = std::chrono::high_resolution_clock::now();
-    R result = func(args...);
+    R result = func(std::forward<Args>(args)...);
     auto end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> duration = end - start;
     detail::print_timed_exit_for_name(this->name, duration.count());
@@ -57,11 +58,11 @@ private:
 template <typename... Args> class Timed<void(Args...)> {
 public:
   /// 执行被包装函数并在正常返回时输出耗时，异常继续传播。
-  /// @param args 传给被包装函数的参数，沿用既有传值语义。
+  /// @param args 按声明类型接收参数；值参数向被包装函数移动，引用保留原引用类别。
   void operator()(Args... args) {
     detail::print_timed_enter(this->name);
     auto start = std::chrono::high_resolution_clock::now();
-    func(args...); // 不需要保存返回值
+    func(std::forward<Args>(args)...); // 不需要保存返回值
     auto end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> duration = end - start;
     detail::print_timed_exit_for_name(this->name, duration.count());

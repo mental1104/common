@@ -2,8 +2,10 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <memory>
 #include <regex>
 #include <thread>
+#include <utility>
 
 #include "mental1104/timed.h" // 假设上面的代码保存在 timed.h 中
 
@@ -122,4 +124,92 @@ TEST_F(TimedTest, LegacyExitLabelRemainsVerbatim) {
 
   EXPECT_EQ(output, "Exiting Legacy with 0.2500000000 seconds\n"
                     "Exiting 0.5000000000 seconds\n");
+}
+
+/// 验证两种包装器均能按值接收独占指针，调用后原指针失去所有权。
+TEST_F(TimedTest, ForwardsMoveOnlyValue) {
+  /// 读取转入的独占资源。
+  /// @param value 非空独占指针，按值接收所有权。
+  /// @return 资源中保存的整数。
+  auto timed_value = mental1104::make_timed(+[](std::unique_ptr<int> value) -> int {
+    return *value;
+  });
+  std::unique_ptr<int> value(new int(37));
+  EXPECT_EQ(timed_value(std::move(value)), 37);
+  EXPECT_EQ(value, nullptr);
+
+  /// 验证资源已转入 void 函数，返回时释放资源。
+  /// @param value 非空独占指针，按值接收所有权。
+  auto timed_void = mental1104::make_timed(+[](std::unique_ptr<int> value) {
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(*value, 53);
+  });
+  std::unique_ptr<int> void_value(new int(53));
+  timed_void(std::move(void_value));
+  EXPECT_EQ(void_value, nullptr);
+}
+
+/// 验证两种包装器保留左值引用，修改直接作用于原始对象。
+TEST_F(TimedTest, ForwardsMutableLvalueReference) {
+  /// 递增调用方对象并返回修改后的值。
+  /// @param value 调用期间有效的可写整数引用。
+  /// @return 递增后的整数。
+  auto timed_value = mental1104::make_timed(+[](int &value) -> int {
+    return ++value;
+  });
+  int value = 10;
+  EXPECT_EQ(timed_value(value), 11);
+  EXPECT_EQ(value, 11);
+
+  /// 递增调用方对象。
+  /// @param value 调用期间有效的可写整数引用。
+  auto timed_void = mental1104::make_timed(+[](int &value) { ++value; });
+  timed_void(value);
+  EXPECT_EQ(value, 12);
+}
+
+/// 验证两种包装器按 const 左值引用访问原对象，不产生参数副本。
+TEST_F(TimedTest, ForwardsConstLvalueReference) {
+  /// 返回借用对象的地址以核对身份。
+  /// @param value 调用期间有效的只读整数引用。
+  /// @return 原对象的只读指针，不转移所有权。
+  auto timed_value = mental1104::make_timed(+[](const int &value) -> const int * {
+    return &value;
+  });
+  const int value = 42;
+  EXPECT_EQ(timed_value(value), &value);
+
+  /// 在 void 调用内部核对只读对象的身份与值。
+  /// @param value 调用期间有效的只读整数引用。
+  /// @param expected 原对象的非空借用指针，不转移所有权。
+  auto timed_void = mental1104::make_timed(
+      +[](const int &value, const int *expected) {
+        EXPECT_EQ(&value, expected);
+        EXPECT_EQ(value, 42);
+      });
+  timed_void(value, &value);
+}
+
+/// 验证两种包装器保留右值引用，修改仍作用于传入的原始字符串。
+TEST_F(TimedTest, ForwardsRvalueReference) {
+  /// 在借用字符串末尾追加字符。
+  /// @param value 调用期间有效的字符串右值引用，会修改原对象。
+  /// @return 追加后的字符串长度。
+  auto timed_value = mental1104::make_timed(
+      +[](std::string &&value) -> std::string::size_type {
+        value += "!";
+        return value.size();
+      });
+  std::string value = "value";
+  EXPECT_EQ(timed_value(std::move(value)), 6u);
+  EXPECT_EQ(value, "value!");
+
+  /// 在借用字符串末尾追加字符。
+  /// @param value 调用期间有效的字符串右值引用，会修改原对象。
+  auto timed_void = mental1104::make_timed(+[](std::string &&value) {
+    value += "?";
+  });
+  std::string void_value = "void";
+  timed_void(std::move(void_value));
+  EXPECT_EQ(void_value, "void?");
 }
