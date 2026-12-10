@@ -47,8 +47,8 @@ TEST_F(TimedTest, MinimalCompleteUsage) {
 TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
     int calls = 0;
     /// 递增外部计数，调用方保证计数器在包装器使用期间存活。
-    auto timed_action =
-        mental1104::make_timed([&calls]() { ++calls; }, "VoidFunction");
+    auto timed_action = mental1104::make_timed([&calls]() { ++calls; },
+        mental1104::make_console_timed_observer("VoidFunction"));
     timed_action();
     EXPECT_EQ(calls, 1);
     timed_action();
@@ -59,9 +59,10 @@ TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
 TEST_F(TimedTest, MeasuresExecutionTime) {
     std::vector<mental1104::TimedEvent> events;
     /// @param event 同步事件，复制后用于校验名称、顺序和原始耗时。
-    auto timed_dummy = mental1104::make_timed(dummy_task,
-        [&events](
-            const mental1104::TimedEvent &event) { events.push_back(event); });
+    auto timed_dummy = mental1104::make_timed(
+        dummy_task, [&events](const mental1104::TimedEvent &event) {
+            events.push_back(event);
+        });
     timed_dummy(100);
     ASSERT_EQ(events.size(), 2u);
     EXPECT_EQ(events[0].type, mental1104::TimedEventType::Enter);
@@ -74,13 +75,14 @@ TEST_F(TimedTest, MeasuresExecutionTime) {
 
 // 测试多线程场景
 TEST_F(TimedTest, ThreadSafetyTest) {
-  auto timed_add = mental1104::make_timed(add, "ThreadSafeAdd");
+    auto timed_add = mental1104::make_timed(
+        add, mental1104::make_console_timed_observer("ThreadSafeAdd"));
 
-  std::thread t1([&]() { EXPECT_EQ(timed_add(5, 5), 10); });
-  std::thread t2([&]() { EXPECT_EQ(timed_add(10, 20), 30); });
+    std::thread t1([&]() { EXPECT_EQ(timed_add(5, 5), 10); });
+    std::thread t2([&]() { EXPECT_EQ(timed_add(10, 20), 30); });
 
-  t1.join();
-  t2.join();
+    t1.join();
+    t2.join();
 }
 
 /// 通过同一组原始名称验证两种偏特化的完整输出格式。
@@ -88,75 +90,64 @@ class TimedOutputTest : public ::testing::TestWithParam<std::string> {};
 
 /// 验证返回值包装器保留结果，并且退出消息使用单个分隔空格。
 TEST_P(TimedOutputTest, ValueFunctionOutputFormat) {
-  const std::string &name = GetParam();
-  auto timed_add = mental1104::make_timed(add, name);
+    const std::string &name = GetParam();
+    auto timed_add = mental1104::make_timed(
+        add, mental1104::make_console_timed_observer(name));
 
-  // 通过公开 API 捕获进入与退出消息，耗时只约束格式而不约束实际数值。
-  testing::internal::CaptureStdout();
-  const int result = timed_add(2, 3);
-  const std::string output = testing::internal::GetCapturedStdout();
+    // 通过公开 API 捕获进入与退出消息，耗时只约束格式而不约束实际数值。
+    testing::internal::CaptureStdout();
+    const int result = timed_add(2, 3);
+    const std::string output = testing::internal::GetCapturedStdout();
 
-  EXPECT_EQ(result, 5);
-  const std::string prefix = "Entering " + name + "\nExiting " +
-                             (name.empty() ? "" : name + " ");
-  EXPECT_TRUE(std::regex_match(
-      output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
-      << output;
+    EXPECT_EQ(result, 5);
+    const std::string prefix =
+        "Entering " + name + "\nExiting " + (name.empty() ? "" : name + " ");
+    EXPECT_TRUE(std::regex_match(
+        output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
+        << output;
 }
 
 /// 验证 void 包装器与返回值包装器使用相同的退出消息格式。
 TEST_P(TimedOutputTest, VoidFunctionOutputFormat) {
-  const std::string &name = GetParam();
-  auto timed_dummy = mental1104::make_timed(dummy_task, name);
+    const std::string &name = GetParam();
+    auto timed_dummy = mental1104::make_timed(
+        dummy_task, mental1104::make_console_timed_observer(name));
 
-  // 无需等待实际时间，直接验证完整输出中的名称、空格和固定精度。
-  testing::internal::CaptureStdout();
-  timed_dummy(0);
-  const std::string output = testing::internal::GetCapturedStdout();
+    // 无需等待实际时间，直接验证完整输出中的名称、空格和固定精度。
+    testing::internal::CaptureStdout();
+    timed_dummy(0);
+    const std::string output = testing::internal::GetCapturedStdout();
 
-  const std::string prefix = "Entering " + name + "\nExiting " +
-                             (name.empty() ? "" : name + " ");
-  EXPECT_TRUE(std::regex_match(
-      output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
-      << output;
+    const std::string prefix =
+        "Entering " + name + "\nExiting " + (name.empty() ? "" : name + " ");
+    EXPECT_TRUE(std::regex_match(
+        output, std::regex(prefix + "with [0-9]+\\.[0-9]{10} seconds\n")))
+        << output;
 }
 
 INSTANTIATE_TEST_SUITE_P(EmptyAndNamed, TimedOutputTest,
-                        ::testing::Values(std::string(),
-                                          std::string("NamedFunction")));
-
-/// 验证旧内部接口继续原样消费标签，避免保留旧符号却改变参数语义。
-TEST_F(TimedTest, LegacyExitLabelRemainsVerbatim) {
-  testing::internal::CaptureStdout();
-  mental1104::detail::print_timed_exit("Legacy with ", 0.25);
-  mental1104::detail::print_timed_exit("", 0.5);
-  const std::string output = testing::internal::GetCapturedStdout();
-
-  EXPECT_EQ(output, "Exiting Legacy with 0.2500000000 seconds\n"
-                    "Exiting 0.5000000000 seconds\n");
-}
+    ::testing::Values(std::string(), std::string("NamedFunction")));
 
 /// 验证两种包装器均能按值接收独占指针，调用后原指针失去所有权。
 TEST_F(TimedTest, ForwardsMoveOnlyValue) {
-  /// 读取转入的独占资源。
-  /// @param value 非空独占指针，按值接收所有权。
-  /// @return 资源中保存的整数。
-  auto timed_value = mental1104::make_timed(+[](std::unique_ptr<int> value) -> int {
-    return *value;
-  });
-  std::unique_ptr<int> value(new int(37));
-  EXPECT_EQ(timed_value(std::move(value)), 37);
-  EXPECT_EQ(value, nullptr);
+    /// 读取转入的独占资源。
+    /// @param value 非空独占指针，按值接收所有权。
+    /// @return 资源中保存的整数。
+    auto timed_value = mental1104::make_timed(
+        +[](std::unique_ptr<int> value) -> int { return *value; });
+    std::unique_ptr<int> value(new int(37));
+    EXPECT_EQ(timed_value(std::move(value)), 37);
+    EXPECT_EQ(value, nullptr);
 
-  /// 验证资源已转入 void 函数，返回时释放资源。
-  /// @param value 非空独占指针，按值接收所有权。
-  auto timed_void = mental1104::make_timed(+[](std::unique_ptr<int> value) {
-    ASSERT_NE(value, nullptr);
-    EXPECT_EQ(*value, 53);
-  });
-  std::unique_ptr<int> void_value(new int(53));
-  timed_void(std::move(void_value));
-  EXPECT_EQ(void_value, nullptr);
+    /// 验证资源已转入 void 函数，返回时释放资源。
+    /// @param value 非空独占指针，按值接收所有权。
+    auto timed_void = mental1104::make_timed(+[](std::unique_ptr<int> value) {
+        ASSERT_NE(value, nullptr);
+        EXPECT_EQ(*value, 53);
+    });
+    std::unique_ptr<int> void_value(new int(53));
+    timed_void(std::move(void_value));
+    EXPECT_EQ(void_value, nullptr);
 }
 
 /// 验证两种包装器保留左值引用，修改直接作用于原始对象。
@@ -328,7 +319,7 @@ TEST_F(TimedTest, CallableConstraints) {
         "Non-function signatures must be rejected");
     // int 在旧函数指针入口中表示返回类型，不能被新约束误伤。
     static_assert(decltype(can_make_timed<int, decltype(&add)>(0))::value,
-        "Legacy explicit return types must remain supported");
+        "Explicit return types select the pointer overload");
     EXPECT_TRUE(
         (decltype(can_make_timed<int(int), TimedCountingFunctor>(0))::value));
     static_assert(!decltype(can_deduce_timed<TimedMoveOnlyFunctor>(0))::value,
@@ -446,26 +437,21 @@ TEST_F(TimedTest, AdaptsFunctionAndBindObjects) {
 }
 
 /// 原函数/函数指针、显式返回类型、显式完整签名入口均保持可选择。
-TEST_F(TimedTest, SelectsLegacyAndExplicitOverloads) {
-    auto legacy = mental1104::make_timed<int>(add);
-    // 旧入口允许显式指定返回类型及全部参数，void 专用入口指定参数包。
-    auto legacy_full = mental1104::make_timed<int, int, int>(add);
-    auto legacy_void_args = mental1104::make_timed<int>(dummy_task);
-    using LegacyFactory = mental1104::Timed<int(int, int)> (*)(
-        int (*)(int, int), const std::string &);
-    LegacyFactory factory = &mental1104::make_timed<int, int, int>;
-    auto from_factory_pointer = factory(add, "FactoryPointer");
+TEST_F(TimedTest, SelectsFactoryOverloads) {
+    auto typed_return = mental1104::make_timed<int>(add);
+    // 指针入口允许显式指定返回类型及全部参数，void 专用入口指定参数包。
+    auto typed_args = mental1104::make_timed<int, int, int>(add);
+    auto void_args = mental1104::make_timed<int>(dummy_task);
     auto pointer = mental1104::make_timed(&add);
     auto explicit_pointer = mental1104::make_timed<int(int, int)>(add);
-    auto legacy_void = mental1104::make_timed(dummy_task);
+    auto void_pointer = mental1104::make_timed(dummy_task);
     auto explicit_void = mental1104::make_timed<void(int)>(dummy_task);
-    EXPECT_EQ(legacy(1, 2), 3);
-    EXPECT_EQ(legacy_full(7, 8), 15);
-    EXPECT_EQ(from_factory_pointer(8, 9), 17);
+    EXPECT_EQ(typed_return(1, 2), 3);
+    EXPECT_EQ(typed_args(7, 8), 15);
     EXPECT_EQ(pointer(3, 4), 7);
     EXPECT_EQ(explicit_pointer(5, 6), 11);
-    legacy_void(0);
-    legacy_void_args(0);
+    void_pointer(0);
+    void_args(0);
     explicit_void(0);
 
     TimedOverloadedFunctor overloaded;
@@ -483,13 +469,18 @@ TEST_F(TimedTest, EmptyCallablesThrowWithoutExitMessage) {
     std::function<void(int)> empty_void;
     int (*null_value)(int) = nullptr;
     void (*null_void)(int) = nullptr;
-    auto value = mental1104::make_timed(empty_value, "EmptyValue");
-    auto action = mental1104::make_timed(empty_void, "EmptyVoid");
-    auto pointer_value = mental1104::make_timed(null_value, "NullValue");
-    auto pointer_void = mental1104::make_timed(null_void, "NullVoid");
-    auto explicit_null = mental1104::make_timed<int(int)>(nullptr, "Null");
-    auto explicit_null_void =
-        mental1104::make_timed<void(int)>(nullptr, "NullVoidExplicit");
+    auto value = mental1104::make_timed(
+        empty_value, mental1104::make_console_timed_observer("EmptyValue"));
+    auto action = mental1104::make_timed(
+        empty_void, mental1104::make_console_timed_observer("EmptyVoid"));
+    auto pointer_value = mental1104::make_timed(
+        null_value, mental1104::make_console_timed_observer("NullValue"));
+    auto pointer_void = mental1104::make_timed(
+        null_void, mental1104::make_console_timed_observer("NullVoid"));
+    auto explicit_null = mental1104::make_timed<int(int)>(
+        nullptr, mental1104::make_console_timed_observer("Null"));
+    auto explicit_null_void = mental1104::make_timed<void(int)>(
+        nullptr, mental1104::make_console_timed_observer("NullVoidExplicit"));
     testing::internal::CaptureStdout();
     EXPECT_THROW(value(0), std::bad_function_call);
     EXPECT_THROW(action(0), std::bad_function_call);
@@ -524,10 +515,11 @@ TEST_F(TimedTest, GenericFactoriesForwardArgumentsAndExceptions) {
     /// @return 不返回，始终抛出目标异常。
     auto throwing_value = mental1104::make_timed(
         []() -> int { throw std::runtime_error("target failure"); },
-        "ThrowsValue");
+        mental1104::make_console_timed_observer("ThrowsValue"));
     /// 始终抛出目标异常。
     auto throwing_void = mental1104::make_timed(
-        []() { throw std::runtime_error("target failure"); }, "ThrowsVoid");
+        []() { throw std::runtime_error("target failure"); },
+        mental1104::make_console_timed_observer("ThrowsVoid"));
     testing::internal::CaptureStdout();
     EXPECT_THROW(throwing_value(), std::runtime_error);
     EXPECT_THROW(throwing_void(), std::runtime_error);
@@ -710,12 +702,10 @@ TEST_F(TimedTest, RejectsUnsafeReferenceReturnAdaptations) {
 TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
     /// @return 不返回引用，始终抛出目标异常。
     auto lvalue = mental1104::make_timed(
-        []() -> int & { throw std::runtime_error("reference failure"); },
-        "LvalueFailure");
+        []() -> int & { throw std::runtime_error("reference failure"); }, mental1104::make_console_timed_observer("LvalueFailure"));
     /// @return 不返回引用，始终抛出目标异常。
     auto rvalue = mental1104::make_timed(
-        []() -> int && { throw std::runtime_error("reference failure"); },
-        "RvalueFailure");
+        []() -> int && { throw std::runtime_error("reference failure"); }, mental1104::make_console_timed_observer("RvalueFailure"));
     testing::internal::CaptureStdout();
     EXPECT_THROW(lvalue(), std::runtime_error);
     EXPECT_THROW(rvalue(), std::runtime_error);
@@ -916,7 +906,8 @@ TEST_F(TimedTest, DefaultObserverPreservesStreamFormatting) {
     std::cout.width(17);
     std::cout.fill('#');
     const std::ios::fmtflags flags = std::cout.flags();
-    auto timed = mental1104::make_timed(add, "Format");
+    auto timed = mental1104::make_timed(
+        add, mental1104::make_console_timed_observer("Format"));
     testing::internal::CaptureStdout();
     EXPECT_EQ(timed(1, 2), 3);
     const std::string output = testing::internal::GetCapturedStdout();
@@ -935,7 +926,8 @@ TEST_F(TimedTest, ConsoleOutputExceptionsAreIsolated) {
     TimedCoutGuard restore;
     std::cout.rdbuf(&failing);
     std::cout.exceptions(std::ios::badbit | std::ios::failbit);
-    auto timed = mental1104::make_timed(add, "Failure");
+    auto timed = mental1104::make_timed(
+        add, mental1104::make_console_timed_observer("Failure"));
     EXPECT_EQ(timed(2, 3), 5);
     /// 始终抛出目标异常。
     auto target_failure = mental1104::make_timed(
@@ -951,7 +943,8 @@ TEST_F(TimedTest, ConsoleMessagesRemainCompleteAcrossThreads) {
         /// 每个线程持有自己的默认包装器，连续执行多次以形成输出竞争。
         workers.emplace_back([worker]() {
             auto timed = mental1104::make_timed(
-                dummy_task, "Worker" + std::to_string(worker));
+                dummy_task, mental1104::make_console_timed_observer(
+                                "Worker" + std::to_string(worker)));
             for (int call = 0; call < 16; ++call) {
                 timed(0);
             }
@@ -986,7 +979,8 @@ TEST_F(TimedTest, ConsoleMessagesRemainCompleteAcrossThreads) {
 
 /// 用户观察者可同步触发默认控制台观察者，不会被模块输出锁阻塞。
 TEST_F(TimedTest, ObserverCanReenterConsole) {
-    auto inner = mental1104::make_timed(dummy_task, "Inner");
+    auto inner = mental1104::make_timed(
+        dummy_task, mental1104::make_console_timed_observer("Inner"));
     /// @param event Enter 时重入默认观察者。
     auto outer = mental1104::make_timed(
         dummy_task, [&inner](const mental1104::TimedEvent &event) {

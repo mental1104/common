@@ -184,19 +184,7 @@ make_timed(F &&func, TimedObserver observer = make_console_timed_observer()) {
         std::function<Signature>(std::forward<F>(func)), std::move(observer));
 }
 
-/// 名称兼容入口：将名称转换为观察者状态，不进入计时核心。
-/// @param func 可复制目标，按原值类别转入主入口。
-/// @param name 显示名称，复制给控制台观察者。
-/// @return 使用具名控制台观察者的包装器。
-template <typename Signature, typename F>
-typename std::enable_if<detail::timed_callable_compatible<Signature, F>::value,
-    Timed<Signature>>::type
-make_timed(F &&func, const std::string &name) {
-    return make_timed<Signature>(
-        std::forward<F>(func), make_console_timed_observer(name));
-}
-
-/// 普通函数指针委托给显式签名工厂，保留旧显式返回类型和参数包调用。
+/// 普通函数指针委托给显式签名工厂，提供显式返回类型和参数包调用。
 /// @param func 函数指针，空指针调用时沿用 bad_function_call 语义。
 /// @param observer 实例观察者，默认无名称控制台，空回调禁用通知。
 /// @return 只持有目标和观察者的包装器。
@@ -206,16 +194,7 @@ Timed<R(Args...)> make_timed(R (*func)(Args...),
     return make_timed<R(Args...)>(func, std::move(observer));
 }
 
-/// 函数指针的旧名称入口及函数类型保持有效，名称只交给控制台策略。
-/// @param func 函数指针，空指针语义保持不变。
-/// @param name 显示名称，复制给控制台观察者。
-/// @return 具名控制台包装器。
-template <typename R, typename... Args>
-Timed<R(Args...)> make_timed(R (*func)(Args...), const std::string &name) {
-    return make_timed<R(Args...)>(func, make_console_timed_observer(name));
-}
-
-/// void 指针入口保留旧版显式参数包选择方式。
+/// void 指针入口支持显式参数包选择方式。
 /// @param func 函数指针，空指针语义保持不变。
 /// @param observer 实例观察者，默认无名称控制台，空回调禁用通知。
 /// @return void 计时包装器。
@@ -223,16 +202,6 @@ template <typename... Args>
 Timed<void(Args...)> make_timed(void (*func)(Args...),
     TimedObserver observer = make_console_timed_observer()) {
     return make_timed<void(Args...)>(func, std::move(observer));
-}
-
-/// void 指针的名称兼容入口，名称由控制台观察者拥有。
-/// @param func 函数指针，空指针语义保持不变。
-/// @param name 显示名称，复制给控制台观察者。
-/// @return 具名 void 计时包装器。
-template <typename... Args>
-Timed<void(Args...)> make_timed(
-    void (*func)(Args...), const std::string &name) {
-    return make_timed<void(Args...)>(func, make_console_timed_observer(name));
 }
 
 /// 类对象自动推导唯一普通/const/noexcept 签名，避免函数类型递归参与重载。
@@ -250,19 +219,6 @@ auto make_timed(
     return make_timed<Signature>(std::forward<F>(func), std::move(observer));
 }
 
-/// 自动推导的名称兼容入口，名称不成为计时数据。
-/// @param func 可自动推导签名的可复制目标，引用捕获须保持有效。
-/// @param name 显示名称，复制给控制台观察者。
-/// @return 具名控制台包装器。
-template <typename F, typename Signature = typename std::enable_if<
-                          std::is_class<typename std::decay<F>::type>::value,
-                          callable_signature_t<F>>::type>
-auto make_timed(F &&func, const std::string &name)
-    -> decltype(make_timed<Signature>(
-        std::forward<F>(func), make_console_timed_observer(name))) {
-    return make_timed<Signature>(
-        std::forward<F>(func), make_console_timed_observer(name));
-}
 }  // namespace mental1104
 
 #endif  // MENTAL1104_TIMED_H
