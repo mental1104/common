@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <random>
+#include <stdexcept>
 
 #include "mental1104/concurrency/exponential_backoff.h"
 
@@ -43,6 +44,50 @@ TEST(ExponentialBackoffTest, IntegralCtorDefaultsAndCap) {
     EXPECT_EQ(backoff_int.next(), std::chrono::milliseconds(12));  // capped
     mental1104::ExponentialBackoff backoff_default;  // 使用默认参数 10,200,2
     EXPECT_EQ(backoff_default.next(), std::chrono::milliseconds(10));
+}
+
+/// 验证时长构造拒绝非法的初始值、上限和倍率。
+TEST(ExponentialBackoffTest, DurationCtorRejectsInvalidArguments) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+
+    EXPECT_THROW(ExponentialBackoff(milliseconds(-1), milliseconds(10), 2),
+        std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(milliseconds(0), milliseconds(-1), 2),
+        std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(milliseconds(10), milliseconds(5), 2),
+        std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(milliseconds(5), milliseconds(10), 0),
+        std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(milliseconds(5), milliseconds(10), -1),
+        std::invalid_argument);
+}
+
+/// 验证毫秒计数构造同样校验初始值、上限和倍率。
+TEST(ExponentialBackoffTest, IntegralCtorRejectsInvalidArguments) {
+    using mental1104::ExponentialBackoff;
+
+    EXPECT_THROW(ExponentialBackoff(-1, 10), std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(10, 5), std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(5, 10, 0), std::invalid_argument);
+}
+
+/// 验证零初始值、单位倍率和初始值等于上限时，连续推进仍得到初始等待。
+TEST(ExponentialBackoffTest, AcceptsBoundaryArguments) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+
+    ExponentialBackoff zero_initial(0, 10, 2);
+    EXPECT_EQ(zero_initial.next(), milliseconds(0));
+    EXPECT_EQ(zero_initial.next(), milliseconds(0));
+
+    ExponentialBackoff unit_factor(5, 10, 1);
+    EXPECT_EQ(unit_factor.next(), milliseconds(5));
+    EXPECT_EQ(unit_factor.next(), milliseconds(5));
+
+    ExponentialBackoff initial_at_cap(10, 10, 2);
+    EXPECT_EQ(initial_at_cap.next(), milliseconds(10));
+    EXPECT_EQ(initial_at_cap.next(), milliseconds(10));
 }
 
 /// 验证关闭抖动后仍沿基准序列推进。

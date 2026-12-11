@@ -14,18 +14,20 @@ namespace mental1104 {
 class ExponentialBackoff {
 public:
     /// 建立退避序列；首项使用 initial，后续基准等待受 max_delay 限制。
-    /// @param initial 初始等待时间，调用方提供非负且可安全计算的时长。
-    /// @param max_delay 后续基准等待上限，通常不小于 initial。
-    /// @param factor 每次推进的倍率，调用方保证乘法不溢出。
+    /// @param initial 初始等待时间，必须大于或等于零。
+    /// @param max_delay 后续基准等待上限，必须大于或等于 initial。
+    /// @param factor 每次推进的倍率，必须大于或等于 1。调用方保证乘法不溢出。
+    /// @throws std::invalid_argument 任一参数违反上述取值约束时抛出。
     ExponentialBackoff(
         std::chrono::milliseconds initial = std::chrono::milliseconds(10),
         std::chrono::milliseconds max_delay = std::chrono::milliseconds(200),
         int factor = 2);
 
-    /// 使用毫秒计数建立同样的退避序列，不改变时长构造函数的行为。
-    /// @param initial_ms 初始等待的毫秒数。
-    /// @param max_ms 后续基准等待上限的毫秒数。
+    /// 将毫秒计数转换为时长，再委托主构造函数校验并建立退避序列。
+    /// @param initial_ms 初始等待的毫秒数，必须大于或等于零。
+    /// @param max_ms 后续基准等待上限的毫秒数，必须大于或等于 initial_ms。
     /// @param factor 每次推进的倍率；取值约束同主构造函数。
+    /// @throws std::invalid_argument 转换后的时长或倍率违反上述约束时抛出。
     template <typename Rep1, typename Rep2>
     ExponentialBackoff(Rep1 initial_ms, Rep2 max_ms, int factor = 2)
         : ExponentialBackoff(std::chrono::milliseconds(initial_ms),
