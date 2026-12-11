@@ -46,8 +46,9 @@ install(TARGETS ${_web_install_targets} EXPORT mental1104WebTargets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Web
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Web
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Web)
-install(DIRECTORY "${_web_root}/include/mental1104/web"
-  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104" COMPONENT Web)
+install(FILES "${_web_root}/include/mental1104/web/server.h"
+  "${_web_root}/include/mental1104/web/drogon_server.h"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/web" COMPONENT Web)
 install(EXPORT mental1104WebTargets NAMESPACE mental1104::
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/mental1104Web" COMPONENT Web)
 configure_package_config_file("${CMAKE_CURRENT_LIST_DIR}/mental1104WebConfig.cmake.in"

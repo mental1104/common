@@ -46,8 +46,8 @@ endif()
 # 避免 optional/string_view 与 C++11/14 库的公开表示不一致。
 get_target_property(_m1104_gtest_features gtest INTERFACE_COMPILE_FEATURES)
 if(CMAKE_CXX_STANDARD LESS 17 AND "cxx_std_17" IN_LIST _m1104_gtest_features)
-  list(APPEND M1104_SKIP_TESTS test_json)
-  message(STATUS "GoogleTest requires C++17; JSON coverage uses the separate standard-matched linkage consumer")
+  list(APPEND M1104_SKIP_TESTS test_json test_string_utils)
+  message(STATUS "GoogleTest requires C++17; JSON and string utilities use separate standard-matched linkage consumers")
 endif()
 if(NOT M1104_HAS_JSON)
   list(APPEND M1104_SKIP_TESTS test_json test_linkage)
@@ -208,6 +208,8 @@ function(add_optional_test SRC)
       # 模拟只拿到头文件与库路径的消费方，不能由 target 宏掩盖配置头加载失败。
       target_include_directories(test_build_config BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
       target_link_libraries(test_build_config PRIVATE "$<TARGET_LINKER_FILE:mental1104>")
+      # 裸库文件路径不传播 target 的构建 RPATH；macOS dyld 仍需找到 @rpath 库。
+      set_property(TARGET test_build_config PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:mental1104>")
       add_dependencies(test_build_config mental1104)
     else()
       target_link_libraries(${TEST_NAME} PRIVATE mental1104)
@@ -278,3 +280,11 @@ if (BUILD_THIRD_LIBS_FROM_SOURCE)
     endif()
   endforeach()
 endif()
+
+# string_view 在 C++11/14 与 C++17+ 的公开签名不同，消费端不继承 GoogleTest 的标准。
+add_executable(test_string_utils_consumer "${TEST_DIR}/string_utils_consumer.cc")
+target_link_libraries(test_string_utils_consumer PRIVATE mental1104)
+set_target_properties(test_string_utils_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_string_utils_consumer COMMAND test_string_utils_consumer)
+set_tests_properties(test_string_utils_consumer PROPERTIES LABELS unit)

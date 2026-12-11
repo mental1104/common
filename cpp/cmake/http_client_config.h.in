@@ -1,0 +1,4 @@
+#pragma once
+// 随库安装，不依赖调用方 target 宏或 SDK 头文件探测。
+#cmakedefine01 M1104_HAS_HTTP_HTTPLIB
+#cmakedefine01 M1104_HAS_HTTP_DROGON

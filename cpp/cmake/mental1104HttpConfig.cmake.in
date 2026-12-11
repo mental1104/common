@@ -1,0 +1,3 @@
+@PACKAGE_INIT@
+include("${CMAKE_CURRENT_LIST_DIR}/mental1104HttpTargets.cmake")
+check_required_components(mental1104Http)

@@ -7,6 +7,12 @@ file(GLOB_RECURSE M1104_CORE_SOURCES CONFIGURE_DEPENDS
 # Web 模块独立链接，不能经递归 glob 混入原有主库或抬高其语言标准。
 list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/web/")
 
+# 退避实现仅编译一次；主库和独立 HTTP 库复用同一标准/配置的对象。
+list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/concurrency/exponential_backoff\\.cpp$")
+add_library(m1104_backoff OBJECT "${PROJECT_SOURCE_DIR}/src/concurrency/exponential_backoff.cpp")
+target_include_directories(m1104_backoff PRIVATE "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(m1104_backoff PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # OS 基类及通用实现只编译一次，具体系统按编译目标选择。
 if(WIN32)
   list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(posix|linux|macos)/")
@@ -86,6 +92,7 @@ if (M1104_CORE_SOURCES)
 else()
   add_library(mental1104 SHARED EXCLUDE_FROM_ALL)
 endif()
+target_sources(mental1104 PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
 target_include_directories(mental1104 PUBLIC
   ${PROJECT_SOURCE_DIR}/include
   PRIVATE ${PROJECT_SOURCE_DIR}/src
