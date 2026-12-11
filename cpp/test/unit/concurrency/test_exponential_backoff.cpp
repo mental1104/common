@@ -5,6 +5,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 
 #include "mental1104/concurrency/exponential_backoff.h"
 
@@ -67,6 +68,46 @@ TEST(ExponentialBackoffTest, BasicSequenceAndCap) {
     EXPECT_EQ(backoff.next(0.0, rng), milliseconds(10));
 }
 
+namespace {
+
+/// 可隐式转成整数的枚举，用于验证计数入口只接受整数类型。
+enum DelayCount { kDelayCount = 10 };
+
+using mental1104::ExponentialBackoff;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
+
+static_assert(std::is_constructible<ExponentialBackoff, short, int>::value,
+    "signed integral counts must be accepted");
+static_assert(std::is_constructible<ExponentialBackoff, unsigned short,
+                  unsigned long>::value,
+    "unsigned integral counts must be accepted");
+static_assert(std::is_constructible<ExponentialBackoff, short,
+                  unsigned long long>::value &&
+                  std::is_constructible<ExponentialBackoff, unsigned short,
+                      long, int>::value,
+    "mixed integral counts must be accepted in either order");
+static_assert(!std::is_constructible<ExponentialBackoff, bool, int>::value &&
+                  !std::is_constructible<ExponentialBackoff, int, bool>::value,
+    "bool must be rejected in either count");
+static_assert(!std::is_constructible<ExponentialBackoff, double, int>::value &&
+                  !std::is_constructible<ExponentialBackoff, int, float>::value,
+    "floating-point counts must be rejected");
+static_assert(
+    !std::is_constructible<ExponentialBackoff, DelayCount, int>::value,
+    "enumeration counts must be rejected");
+static_assert(
+    !std::is_constructible<ExponentialBackoff, milliseconds, int>::value &&
+        !std::is_constructible<ExponentialBackoff, int, milliseconds>::value,
+    "duration and integral counts must not be mixed");
+static_assert(std::is_constructible<ExponentialBackoff, milliseconds,
+                  milliseconds>::value &&
+                  std::is_constructible<ExponentialBackoff, seconds,
+                      milliseconds, int>::value,
+    "implicitly convertible durations must retain the duration constructor");
+
+}  // namespace
+
 /// 验证多次推进后仍可恢复初始等待。
 TEST(ExponentialBackoffTest, Reset) {
     using std::chrono::milliseconds;
@@ -87,6 +128,44 @@ TEST(ExponentialBackoffTest, IntegralCtorDefaultsAndCap) {
     EXPECT_EQ(backoff_int.next(), std::chrono::milliseconds(12));  // capped
     mental1104::ExponentialBackoff backoff_default;  // 使用默认参数 10,200,2
     EXPECT_EQ(backoff_default.next(), std::chrono::milliseconds(10));
+}
+
+/// 验证混用不同宽度及符号的整数时，计数和封顶行为保持一致。
+TEST(ExponentialBackoffTest, IntegralCtorAcceptsMixedCounts) {
+    const short signed_initial = 5;
+    const unsigned short unsigned_initial = 5;
+    ExponentialBackoff signed_first(signed_initial, 12ULL);
+    ExponentialBackoff unsigned_first(unsigned_initial, 12L);
+
+    EXPECT_EQ(signed_first.next(), milliseconds(5));
+    EXPECT_EQ(signed_first.next(), milliseconds(10));
+    EXPECT_EQ(signed_first.next(), milliseconds(12));
+    EXPECT_EQ(unsigned_first.next(), milliseconds(5));
+    EXPECT_EQ(unsigned_first.next(), milliseconds(10));
+    EXPECT_EQ(unsigned_first.next(), milliseconds(12));
+}
+
+/// 验证整数入口接受毫秒表示上限，并拒绝更大的无符号计数。
+TEST(ExponentialBackoffTest, IntegralCtorChecksRepresentationBounds) {
+    using UnsignedRep = typename std::make_unsigned<milliseconds::rep>::type;
+    const auto limit = milliseconds::max();
+    const auto unsigned_limit = static_cast<UnsignedRep>(limit.count());
+    const auto out_of_range = unsigned_limit + UnsignedRep{1};
+    ExponentialBackoff backoff(limit.count(), unsigned_limit);
+
+    EXPECT_EQ(backoff.next(), limit);
+    EXPECT_EQ(backoff.next(), limit);
+    EXPECT_THROW(ExponentialBackoff(out_of_range, unsigned_limit),
+        std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(0, out_of_range), std::invalid_argument);
+}
+
+/// 验证可隐式转换为毫秒的时长仍通过主构造函数建立退避序列。
+TEST(ExponentialBackoffTest, DurationCtorAcceptsImplicitDurationConversion) {
+    ExponentialBackoff backoff(seconds(1), milliseconds(1500), 2);
+
+    EXPECT_EQ(backoff.next(), milliseconds(1000));
+    EXPECT_EQ(backoff.next(), milliseconds(1500));
 }
 
 /// 验证时长构造拒绝非法的初始值、上限和倍率。
@@ -111,6 +190,7 @@ TEST(ExponentialBackoffTest, IntegralCtorRejectsInvalidArguments) {
     using mental1104::ExponentialBackoff;
 
     EXPECT_THROW(ExponentialBackoff(-1, 10), std::invalid_argument);
+    EXPECT_THROW(ExponentialBackoff(0U, -1), std::invalid_argument);
     EXPECT_THROW(ExponentialBackoff(10, 5), std::invalid_argument);
     EXPECT_THROW(ExponentialBackoff(5, 10, 0), std::invalid_argument);
 }

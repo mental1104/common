@@ -6,6 +6,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 
 namespace mental1104 {
 
@@ -23,15 +24,22 @@ public:
         std::chrono::milliseconds max_delay = std::chrono::milliseconds(200),
         int factor = 2);
 
-    /// 将毫秒计数转换为时长，再委托主构造函数校验并建立退避序列。
-    /// @param initial_ms 初始等待的毫秒数，必须大于或等于零。
-    /// @param max_ms 后续基准等待上限的毫秒数，必须大于或等于 initial_ms。
+    /// 用两个整数毫秒计数建立退避序列，整数类型可不同，排除 bool。
+    /// 两个参数均为时长时使用主构造函数。
+    /// @param initial_ms 非负的初始等待计数，须能用 milliseconds::rep 表示。
+    /// @param max_ms 基准等待上限，须能用 milliseconds::rep 表示且不小于
+    /// initial_ms。
     /// @param factor 每次推进的倍率；取值约束同主构造函数。
-    /// @throws std::invalid_argument 转换后的时长或倍率违反上述约束时抛出。
-    template <typename Rep1, typename Rep2>
+    /// @throws std::invalid_argument 计数、时长关系或倍率违反约束时抛出。
+    template <typename Rep1, typename Rep2,
+        typename std::enable_if<std::is_integral<Rep1>::value &&
+                                    std::is_integral<Rep2>::value &&
+                                    !std::is_same<Rep1, bool>::value &&
+                                    !std::is_same<Rep2, bool>::value,
+            int>::type = 0>
     ExponentialBackoff(Rep1 initial_ms, Rep2 max_ms, int factor = 2)
-        : ExponentialBackoff(std::chrono::milliseconds(initial_ms),
-              std::chrono::milliseconds(max_ms), factor) {}
+        : ExponentialBackoff(checked_milliseconds(initial_ms),
+              checked_milliseconds(max_ms), factor) {}
 
     /// 返回本次等待并将内部状态推进到受上限限制的下一次等待。
     /// 在乘法前判断是否需要封顶，避免基准等待的整数乘法溢出。
@@ -95,6 +103,28 @@ public:
     void reset();
 
 private:
+    /// 验证整数计数后构造毫秒时长。
+    /// @param count 非 bool 整数，必须非负且能用 milliseconds::rep 表示。
+    /// @return 与计数等值的毫秒时长。
+    /// @throws std::invalid_argument 计数为负或超出表示上限时抛出。
+    template <typename Rep>
+    static std::chrono::milliseconds checked_milliseconds(Rep count) {
+        using std::chrono::milliseconds;
+        using UnsignedCount = typename std::make_unsigned<Rep>::type;
+        using UnsignedMillisecondsRep =
+            typename std::make_unsigned<milliseconds::rep>::type;
+        const auto max_count =
+            static_cast<UnsignedMillisecondsRep>(milliseconds::max().count());
+
+        // 先排除负值，再按对应的无符号类型比较，保留两边的完整取值范围。
+        if (count < Rep{0} || static_cast<UnsignedCount>(count) > max_count) {
+            throw std::invalid_argument(
+                "millisecond count must be nonnegative and fit "
+                "milliseconds::rep");
+        }
+        return milliseconds(static_cast<milliseconds::rep>(count));
+    }
+
     std::chrono::milliseconds initial_;
     std::chrono::milliseconds max_;
     int factor_;
