@@ -1,148 +1,418 @@
-/*
- * @Date: 2025-01-31 13:34:35
- * @Author: mental1104 mental1104@gmail.com
- * @LastEditors: mental1104 mental1104@gmail.com
- * @LastEditTime: 2025-02-01 11:33:56
- */
-#include "mental1104/core/cache.h" // 引入你的LRUCache类定义
 #include <gtest/gtest.h>
 
-using mental1104::LFUCache;
-using mental1104::LRUCache;
-using mental1104::make_cache;
-using mental1104::make_lfu_cache;
-using mental1104::make_lru_cache;
+#include <atomic>
+#include <condition_variable>
+#include <future>
+#include <string>
+#include <thread>
+#include <vector>
 
-// 一个简单的计算函数，用来作为缓存的测试函数
-int compute(int x) { return x * 2; }
+#include "mental1104/core/cache.h"
+#include "mental1104/logging/adapters/cache_printer.h"
 
-// 测试LRU缓存
-TEST(LRUCacheTest, BasicCacheBehavior) {
-  LRUCache<int, int> cache(3, compute);
-
-  // 第一次访问，缓存未命中，需要计算
-  EXPECT_EQ(cache(1), 2);
-  EXPECT_EQ(cache(2), 4);
-  EXPECT_EQ(cache(3), 6);
-
-  // 缓存已满，应该开始移除最少使用的元素
-  EXPECT_EQ(cache(1), 2); // 1 应该仍然在缓存中
-  EXPECT_EQ(cache(4), 8); // 4 是新的元素，且容量限制已满，所以会移除最旧的元素
-
-  // 检查缓存是否按LRU策略移除
-  EXPECT_EQ(cache(2), 4); // 2 应该被移除，因为它最少被访问
-  EXPECT_EQ(cache(3), 6); // 3 应该仍然在缓存中
-  EXPECT_EQ(cache(4), 8); // 4 应该在缓存中
+// 首例：只包装函数，类型和默认容量自动确定；用调用次数验证实际命中。
+TEST(FunctionCache, MinimalCompleteUsage) {
+    int calls = 0;
+    auto cached = mental1104::make_lru_cache([&](int x) {
+        ++calls;
+        return x * 2;
+    });
+    EXPECT_EQ(cached(42), 84);
+    EXPECT_EQ(cached(42), 84);
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(cached.cache_info().maxsize, 128u);
+    EXPECT_EQ(cached.cache_info().hits, 1u);
+    auto lfu = mental1104::make_lfu_cache([](int x) { return x * 2; });
+    EXPECT_EQ(lfu(42), 84);
+    EXPECT_EQ(lfu(42), 84);
+    EXPECT_EQ(lfu.cache_info().maxsize, 128u);
+    EXPECT_EQ(lfu.cache_info().hits, 1u);
 }
 
-// 测试无限容量缓存
-TEST(LRUCacheTest, UnlimitedCacheBehavior) {
-  auto cache =
-      make_cache<int, int>(compute); // 使用 make_cache 创建无限容量缓存
+namespace {
+int twice(int x) { return x * 2; }
+int overloaded(int x) { return x * 2; }
+double overloaded(double x) { return x * 2; }
+struct Functor {
+    int operator()(int x) const { return x * 2; }
+};
+struct Overloaded {
+    int operator()(int x) const { return x * 2; }
+    double operator()(double x) const { return x; }
+};
+struct MoveOnly {
+    std::unique_ptr<int> factor;
+    MoveOnly() : factor(new int(2)) {}
+    MoveOnly(MoveOnly&&) = default;
+    MoveOnly(const MoveOnly&) = delete;
+    int operator()(int x) { return x * *factor; }
+};
+struct Value {
+    int value;
+    explicit Value(int n) : value(n) {}
+};
+struct FaultValue {
+    static bool fail;
+    int value;
+    explicit FaultValue(int n) : value(n) {}
+    FaultValue(const FaultValue& v) : value(v.value) {
+        if (fail) throw std::runtime_error("value copy");
+    }
+};
+bool FaultValue::fail = false;
+struct CustomKey {
+    int n;
+};  // 故意不定义 operator<、operator== 和输出运算符。
+struct Extract {
+    CustomKey operator()(int n) const { return CustomKey{n % 10}; }
+};
+struct Hash {
+    std::shared_ptr<bool> fail;
+    explicit Hash(std::shared_ptr<bool> f) : fail(f) {}
+    std::size_t operator()(const CustomKey& k) const {
+        if (*fail) throw std::runtime_error("hash");
+        return static_cast<std::size_t>(k.n);
+    }
+};
+struct Equal {
+    bool operator()(const CustomKey& a, const CustomKey& b) const {
+        return a.n == b.n;
+    }
+};
+// 不靠 sleep 排序：阻塞业务函数，确保所有 miss 同时在途。
+struct Gate {
+    std::mutex mutex;
+    std::condition_variable changed;
+    int entered = 0;
+    bool released = false;
+    int enter() {
+        std::unique_lock<std::mutex> lock(mutex);
+        int id = ++entered;
+        changed.notify_all();
+        changed.wait(lock, [&] { return released; });
+        return id;
+    }
+    void wait(int count) {
+        std::unique_lock<std::mutex> lock(mutex);
+        changed.wait(lock, [&] { return entered >= count; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mutex);
+        released = true;
+        changed.notify_all();
+    }
+};
+template <typename P>
+class CachePolicyTest : public ::testing::Test {};
+typedef ::testing::Types<mental1104::cache_detail::LRU,
+    mental1104::cache_detail::LFU, mental1104::cache_detail::Unlimited>
+    Policies;
+TYPED_TEST_SUITE(CachePolicyTest, Policies);
+}  // namespace
 
-  // 测试无限容量缓存，验证缓存大小没有限制
-  EXPECT_EQ(cache(1), 2);
-  EXPECT_EQ(cache(2), 4);
-  EXPECT_EQ(cache(3), 6);
-  EXPECT_EQ(cache(4), 8); // 即使容量超出了正常缓存，也应该不移除任何元素
-
-  // 即使不移除，缓存仍然应该返回正确的值
-  EXPECT_EQ(cache(1), 2);
-  EXPECT_EQ(cache(2), 4);
-  EXPECT_EQ(cache(3), 6);
-  EXPECT_EQ(cache(4), 8);
+TEST(FunctionCache, CallableFormsAndLegacyAPI) {
+    auto f = mental1104::make_lru_cache(twice);
+    static_assert(std::is_same<decltype(f),
+                      mental1104::MemoizedFunction<int (*)(int), int(int),
+                          mental1104::cache_detail::LRU>>::value,
+        "automatic factories retain the concrete function pointer");
+    auto p = mental1104::make_lfu_cache(&twice);
+    auto o = mental1104::make_cache(Functor());
+    std::function<int(int)> function = twice;
+    auto s = mental1104::make_cache(function);
+    auto explicit_signature =
+        mental1104::make_lru_cache<int, int>(2, Overloaded());
+    mental1104::LRUCache<int, int> legacy =
+        mental1104::make_lru_cache<int, int>(2, twice);
+    mental1104::LFUCache<int, int> old_lfu(2, twice);
+    auto old_unlimited = mental1104::make_cache<int, int>(twice);
+    auto free_overload = mental1104::make_lru_cache<int, int>(2, overloaded);
+    EXPECT_EQ(free_overload(3), 6);
+    auto default_overload = mental1104::make_lfu_cache<int, int>(overloaded);
+    EXPECT_EQ(default_overload(3), 6);
+    auto unlimited_overload = mental1104::make_cache<int, int>(overloaded);
+    EXPECT_EQ(unlimited_overload(3), 6);
+    EXPECT_EQ(overloaded(1.5), 3.0);
+    auto default_explicit = mental1104::make_lfu_cache<int, int>(twice);
+    EXPECT_EQ(f(3) + p(3) + o(3) + s(3) + explicit_signature(3) + legacy(3) +
+                  old_lfu(3) + old_unlimited(3) + default_explicit(3),
+        54);
+    auto moved_callable = mental1104::make_lru_cache(MoveOnly());
+    EXPECT_EQ(moved_callable(3), 6);
 }
 
-// 测试缓存命中与结果
-TEST(LRUCacheTest, CacheHitBehavior) {
-  LRUCache<int, int> cache(3, compute);
-
-  // 访问缓存并计算
-  EXPECT_EQ(cache(1), 2); // 未缓存，计算并存入
-  EXPECT_EQ(cache(2), 4); // 未缓存，计算并存入
-
-  // 再次访问，应该命中缓存
-  EXPECT_EQ(cache(1), 2); // 从缓存中命中
-  EXPECT_EQ(cache(2), 4); // 从缓存中命中
-
-  // 继续填充缓存并测试LRU机制
-  EXPECT_EQ(cache(3), 6); // 缓存满时，3会加入缓存
-  EXPECT_EQ(cache(4), 8); // 由于容量限制，1会被移除，4加入
-
-  // 检查缓存命中情况
-  EXPECT_EQ(cache(1), 2); // 1 被移除，所以这里会重新计算
-  EXPECT_EQ(cache(4), 8); // 4 被缓存，应该命中
+TYPED_TEST(CachePolicyTest, OwnershipMoveReferencesAndNonDefaultValue) {
+    typedef mental1104::MemoizedFunction<
+        std::function<Value(const std::string&, int)>,
+        Value(const std::string&, int), TypeParam>
+        Cache;
+    int calls = 0;
+    Cache cached(2, [&](const std::string& text, int x) {
+        ++calls;
+        return Value(static_cast<int>(text.size()) + x);
+    });
+    static_assert(!std::is_copy_constructible<Cache>::value, "no unsafe copy");
+    static_assert(
+        !std::is_copy_assignable<Cache>::value, "no unsafe assignment");
+    EXPECT_EQ(cached(std::string("abc"), 2).value, 5);
+    Cache moved(std::move(cached));
+    EXPECT_EQ(moved(std::string("abc"), 2).value, 5);
+    EXPECT_EQ(calls, 1);
+    EXPECT_THROW(cached.cache_info(), std::logic_error);
+    Cache target(2, [](const std::string&, int) { return Value(0); });
+    target = std::move(moved);
+    EXPECT_EQ(target("abc", 2).value, 5);
+    EXPECT_THROW(moved("abc", 2), std::logic_error);
 }
 
-TEST(LRUCacheTest, ComputeFibonacci50) {
-  std::unique_ptr<LRUCache<unsigned long long, int>> cache_ptr;
-
-  std::function<unsigned long long(int)> fibonacci =
-      [&](int n) -> unsigned long long {
-    if (n == 0)
-      return 0;
-    if (n == 1)
-      return 1;
-
-    // 打印调试信息
-    std::cout << "Calculating Fibonacci(" << n << ")" << std::endl;
-
-    return (*cache_ptr)(n - 1) + (*cache_ptr)(n - 2);
-  };
-
-  // 绑定 LRUCache（容量 40，使用 Fibonacci 计算）
-  cache_ptr =
-      std::make_unique<LRUCache<unsigned long long, int>>(40, fibonacci);
-
-  // 计算 Fibonacci(50)
-  unsigned long long fib40 = (*cache_ptr)(40);
-
-  // 保留原有逻辑，无需打印
-  // 打印计算结果
-  std::cout << "Computed Fibonacci(40): " << fib40 << std::endl;
-
-  // 预期 Fibonacci(40) 的值
-  unsigned long long expected_fib40 = 102334155ULL;
-
-  // 断言
-  EXPECT_EQ(fib40, expected_fib40);
+TEST(FunctionCache, ZeroAndMultipleArgumentsAndMovedInput) {
+    int calls = 0;
+    auto zero = mental1104::make_cache([&] { return ++calls; });
+    EXPECT_EQ(zero(), 1);
+    EXPECT_EQ(zero(), 1);
+    EXPECT_TRUE(zero.cache_erase());
+    EXPECT_EQ(zero(), 2);
+    auto multiple = mental1104::make_cache(
+        [](std::string text, int n) { return text + std::to_string(n); });
+    EXPECT_EQ(multiple(std::string("abc"), 42), "abc42");
+    EXPECT_EQ(multiple(std::string("abc"), 42), "abc42");
+    EXPECT_EQ(multiple.cache_info().hits, 1u);
 }
 
-// 计算平方的模拟慢函数
-int slowFunction(int x) { return x * x; }
-
-// 测试 LFU 基本功能
-TEST(LFUCacheTest, BasicFunctionality) {
-  auto cachedFunc = make_lfu_cache<int, int>(2, slowFunction);
-
-  EXPECT_EQ(cachedFunc(2), 4); // 计算并缓存 2
-  EXPECT_EQ(cachedFunc(3), 9); // 计算并缓存 3
-  EXPECT_EQ(cachedFunc(2), 4); // 直接命中 2
-  EXPECT_EQ(cachedFunc(3), 9); // 直接命中 3
+TYPED_TEST(CachePolicyTest, CustomKeyHashEqualityAndFailureRecovery) {
+    std::shared_ptr<bool> fail(new bool(false));
+    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
+        TypeParam, Extract, Hash, Equal>
+        Cache;
+    int calls = 0;
+    Cache cached(
+        2,
+        [&](int n) {
+            ++calls;
+            return n;
+        },
+        Extract(), Hash(fail), Equal());
+    EXPECT_EQ(cached(1), 1);
+    EXPECT_EQ(cached(11), 1);
+    EXPECT_EQ(calls, 1);
+    *fail = true;
+    EXPECT_THROW(cached(2), std::runtime_error);
+    EXPECT_THROW(cached.cache_erase(1), std::runtime_error);
+    *fail = false;
+    EXPECT_EQ(cached(1), 1);
+    EXPECT_TRUE(cached.cache_erase(21));
+    EXPECT_EQ(cached(11), 11);
 }
 
-// 测试 LFU 淘汰策略
-TEST(LFUCacheTest, EvictionPolicy) {
-  auto cachedFunc = make_lfu_cache<int, int>(2, slowFunction);
-
-  EXPECT_EQ(cachedFunc(2), 4);  // 计算并缓存 2
-  EXPECT_EQ(cachedFunc(3), 9);  // 计算并缓存 3
-  EXPECT_EQ(cachedFunc(2), 4);  // 访问 2，使 2 频率增加
-  EXPECT_EQ(cachedFunc(4), 16); // 淘汰 3（因 3 频率最低）
-  EXPECT_EQ(cachedFunc(2), 4);  // 仍然在缓存中
-  EXPECT_EQ(cachedFunc(4), 16); // 仍然在缓存中
-  EXPECT_EQ(cachedFunc(3), 9);  // 3 被淘汰，需重新计算
+TEST(FunctionCache, CustomFactory) {
+    auto cached = mental1104::make_lru_cache(2, twice, Extract(),
+        Hash(std::shared_ptr<bool>(new bool(false))), Equal());
+    EXPECT_EQ(cached(1), 2);
+    EXPECT_EQ(cached(11), 2);
+    EXPECT_EQ(mental1104::detail::to_string(cached),
+        "{hits: 1, misses: 1, currsize: 1, maxsize: 2}");
 }
 
-// 测试 LFU 频率更新
-TEST(LFUCacheTest, FrequencyUpdate) {
-  auto cachedFunc = make_lfu_cache<int, int>(2, slowFunction);
+TEST(FunctionCache, EvictionOrder) {
+    int lru_calls = 0, lfu_calls = 0;
+    auto lru = mental1104::make_lru_cache(2, [&](int n) {
+        ++lru_calls;
+        return n;
+    });
+    auto lfu = mental1104::make_lfu_cache(2, [&](int n) {
+        ++lfu_calls;
+        return n;
+    });
+    lru(1);
+    lru(2);
+    lru(1);
+    lru(3);
+    lru(1);
+    EXPECT_EQ(lru_calls, 3);
+    lru(2);
+    EXPECT_EQ(lru_calls, 4);
+    lfu(1);
+    lfu(2);
+    lfu(1);
+    lfu(2);
+    lfu(3);  // 同频率淘汰较早访问的 1。
+    lfu(2);
+    EXPECT_EQ(lfu_calls, 3);
+    lfu(1);
+    EXPECT_EQ(lfu_calls, 4);
+    lfu(2);  // 频率最高的 2 保留。
+    EXPECT_EQ(lfu_calls, 4);
+}
 
-  EXPECT_EQ(cachedFunc(1), 1); // 计算并缓存 1
-  EXPECT_EQ(cachedFunc(2), 4); // 计算并缓存 2
-  EXPECT_EQ(cachedFunc(1), 1); // 访问 1，使 1 频率增加
-  EXPECT_EQ(cachedFunc(3), 9); // 淘汰 2（因 2 频率最低）
-  EXPECT_EQ(cachedFunc(1), 1); // 仍然在缓存中
-  EXPECT_EQ(cachedFunc(3), 9); // 仍然在缓存中
-  EXPECT_EQ(cachedFunc(2), 4); // 2 被淘汰，需重新计算
+TEST(FunctionCache, LFUBucketsAndSaturation) {
+    // 使用同一策略的窄频率类型实际跨越边界，不依赖不可达的 size_t 次调用。
+    mental1104::cache_detail::OrderedPolicy<int, int, std::hash<int>,
+        std::equal_to<int>, true, unsigned char>
+        policy{std::hash<int>(), std::equal_to<int>()};
+    policy.insert(1, std::shared_ptr<const int>(new int(1)), 2);
+    policy.insert(2, std::shared_ptr<const int>(new int(2)), 2);
+    for (int i = 0; i < 1000; ++i) {
+        EXPECT_EQ(*policy.find(1), 1);
+        EXPECT_LE(policy.bucket_count(), policy.size());
+    }
+    for (int i = 0; i < 1000; ++i) policy.find(2);
+    policy.insert(3, std::shared_ptr<const int>(new int(3)), 2);
+    EXPECT_FALSE(policy.find(1));  // 饱和同频率按 LRU 淘汰。
+    EXPECT_TRUE(policy.find(2));
+    EXPECT_TRUE(policy.erase(2));
+    EXPECT_EQ(policy.bucket_count(), 1u);
+    EXPECT_TRUE(policy.erase(3));
+    EXPECT_EQ(policy.bucket_count(), 0u);
+}
+
+TEST(FunctionCache, ZeroCapacityAndUnlimited) {
+    int calls = 0;
+    auto lru =
+        mental1104::make_lru_cache(0, [&](int n) { return ++calls + n; });
+    auto lfu =
+        mental1104::make_lfu_cache(0, [&](int n) { return ++calls + n; });
+    EXPECT_EQ(lru(0), 1);
+    EXPECT_EQ(lru(0), 2);
+    EXPECT_EQ(lfu(0), 3);
+    EXPECT_EQ(lfu(0), 4);
+    EXPECT_EQ(lfu.cache_info().currsize, 0u);
+    EXPECT_EQ(lfu.cache_info().misses, 2u);
+    auto unlimited = mental1104::make_cache(twice);
+    for (int i = 0; i < 500; ++i) unlimited(i);
+    EXPECT_EQ(unlimited.cache_info().currsize, 500u);
+    EXPECT_TRUE(unlimited.cache_info().unbounded);
+    EXPECT_EQ(unlimited.cache_info().policy_buckets, 0u);
+}
+
+TYPED_TEST(CachePolicyTest, BusinessAndValueExceptions) {
+    bool fail = true;
+    typedef mental1104::MemoizedFunction<std::function<FaultValue(int)>,
+        FaultValue(int), TypeParam>
+        Cache;
+    Cache cached(1, [&](int n) {
+        if (fail) throw std::runtime_error("business");
+        return FaultValue(n);
+    });
+    EXPECT_THROW(cached(1), std::runtime_error);
+    EXPECT_EQ(cached.cache_info().misses, 1u);
+    EXPECT_EQ(cached.cache_info().currsize, 0u);
+    fail = false;
+    EXPECT_EQ(cached(1).value, 1);
+    FaultValue::fail = true;
+    EXPECT_THROW(cached(1), std::runtime_error);  // 命中结果复制失败。
+    EXPECT_THROW(cached(2), std::runtime_error);  // 插入前结果复制失败。
+    FaultValue::fail = false;
+    EXPECT_EQ(cached(1).value, 1);
+    EXPECT_EQ(cached.cache_info().currsize, 1u);
+    EXPECT_EQ(cached(2).value, 2);
+    EXPECT_EQ(cached(2).value, 2);
+}
+
+TYPED_TEST(CachePolicyTest, StatisticsClearEraseAndRecursion) {
+    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
+        TypeParam>
+        Cache;
+    Cache* self = NULL;
+    Cache cached(128,
+        [&](int n) { return n < 2 ? n : (*self)(n - 1) + (*self)(n - 2); });
+    self = &cached;
+    EXPECT_EQ(cached(12), 144);
+    EXPECT_EQ(cached.cache_info().misses, 13u);
+    EXPECT_EQ(cached.cache_info().currsize, 13u);
+    EXPECT_TRUE(cached.cache_erase(12));
+    EXPECT_FALSE(cached.cache_erase(12));
+    EXPECT_EQ(cached.cache_info().currsize, 12u);
+    cached.cache_clear();
+    EXPECT_EQ(cached.cache_info().hits, 0u);
+    EXPECT_EQ(cached.cache_info().misses, 0u);
+    EXPECT_EQ(cached.cache_info().currsize, 0u);
+}
+
+TYPED_TEST(CachePolicyTest, ConcurrentMissAndHit) {
+    Gate gate;
+    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
+        TypeParam>
+        Cache;
+    Cache cached(8, [&](int) { return gate.enter(); });
+    std::future<int> a =
+        std::async(std::launch::async, [&] { return cached(1); });
+    std::future<int> b =
+        std::async(std::launch::async, [&] { return cached(1); });
+    gate.wait(2);  // 同 Key 的两个业务调用都能进入，证明没有持锁执行。
+    gate.release();
+    int av = a.get(), bv = b.get();
+    EXPECT_NE(av, bv);
+    int winner = cached(1);
+    EXPECT_TRUE(winner == av || winner == bv);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 8; ++i)
+        threads.emplace_back([&] {
+            for (int j = 0; j < 100; ++j) EXPECT_EQ(cached(1), winner);
+        });
+    for (auto& t : threads) t.join();
+    EXPECT_EQ(cached.cache_info().misses, 2u);
+    EXPECT_EQ(cached.cache_info().hits, 801u);
+    EXPECT_EQ(cached.cache_info().currsize, 1u);
+}
+
+TYPED_TEST(CachePolicyTest, InFlightInvalidationAndDifferentKeys) {
+    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
+        TypeParam>
+        Cache;
+    for (int clear = 0; clear < 2; ++clear) {
+        Gate gate;
+        Cache cached(2, [&](int) { return gate.enter(); });
+        auto a = std::async(std::launch::async, [&] { return cached(1); });
+        auto b = std::async(std::launch::async, [&] { return cached(2); });
+        gate.wait(2);  // 不同 Key 并行执行。
+        if (clear)
+            cached.cache_clear();
+        else
+            EXPECT_FALSE(cached.cache_erase(1));
+        gate.release();
+        EXPECT_GT(a.get(), 0);
+        EXPECT_GT(b.get(), 0);
+        EXPECT_EQ(cached.cache_info().currsize, 0u);
+        EXPECT_EQ(cached.cache_info().misses, clear ? 0u : 2u);
+        EXPECT_GT(cached(1), 0);
+        EXPECT_EQ(cached.cache_info().currsize, 1u);
+    }
+}
+
+TYPED_TEST(CachePolicyTest, ConcurrentManagementAndEviction) {
+    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
+        TypeParam>
+        Cache;
+    Cache cached(8, [](int n) { return n * 2; });
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i)
+        threads.emplace_back([&, i] {
+            for (int j = 0; j < 500; ++j) {
+                const int key = (j + i) % 32;
+                EXPECT_EQ(cached(key), key * 2);
+                if (j % 17 == 0) cached.cache_erase(key);
+                if (j % 127 == 0) cached.cache_clear();
+                EXPECT_FALSE(mental1104::detail::to_string(cached).empty());
+                auto info = cached.cache_info();
+                EXPECT_LE(info.policy_buckets, info.currsize);
+                if (!TypeParam::unbounded) EXPECT_LE(info.currsize, 8u);
+            }
+        });
+    for (auto& thread : threads) thread.join();
+}
+
+TEST(FunctionCache, OwningKeyForMoveOnlyInput) {
+    int calls = 0;
+    auto cached = mental1104::make_lru_cache(
+        2,
+        [&](std::unique_ptr<int> value) {
+            ++calls;
+            return *value * 2;
+        },
+        [](const std::unique_ptr<int>& value) { return *value; },
+        std::hash<int>());
+    EXPECT_EQ(cached(std::unique_ptr<int>(new int(21))), 42);
+    EXPECT_EQ(cached(std::unique_ptr<int>(new int(21))), 42);
+    EXPECT_EQ(calls, 1);
+    EXPECT_TRUE(cached.cache_erase(std::unique_ptr<int>(new int(21))));
 }

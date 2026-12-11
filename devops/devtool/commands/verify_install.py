@@ -100,10 +100,13 @@ def _verify_cpp(env: Mapping[str, str]) -> None:
         src = tmp_path / "verify.cpp"
         src.write_text(
             "#include <mental1104/concurrency/thread/thread_util.h>\n"
+            "#include <mental1104/core/cache.h>\n"
             "\n"
             "int main() {\n"
             "  ThreadPool pool(1);\n"
             "  auto fut = pool.submit([] { return 7; });\n"
+            "  auto cache = mental1104::make_lru_cache([](int n) { return n + 1; });\n"
+            "  if (cache(41) != 42 || cache(41) != 42 || cache.cache_info().hits != 1) return 2;\n"
             "  return fut.get() == 7 ? 0 : 1;\n"
             "}\n"
         )

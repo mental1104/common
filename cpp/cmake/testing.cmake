@@ -34,6 +34,22 @@ set_target_properties(test_callable_consumer PROPERTIES
 add_test(NAME test_callable_consumer COMMAND test_callable_consumer)
 set_tests_properties(test_callable_consumer PROPERTIES LABELS unit)
 
+# 函数缓存消费端不继承 GoogleTest 的更高标准要求。
+add_executable(test_cache_consumer "${TEST_DIR}/cache_consumer.cc")
+target_link_libraries(test_cache_consumer PRIVATE mental1104)
+set_target_properties(test_cache_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_cache_consumer COMMAND test_cache_consumer)
+set_tests_properties(test_cache_consumer PROPERTIES LABELS unit)
+
+# 故障注入替换全局分配器，单独执行，避免影响 GoogleTest 或其他组件。
+add_executable(test_cache_exception_consumer "${TEST_DIR}/cache_exception_consumer.cc")
+target_link_libraries(test_cache_exception_consumer PRIVATE mental1104)
+set_target_properties(test_cache_exception_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_cache_exception_consumer COMMAND test_cache_exception_consumer)
+set_tests_properties(test_cache_exception_consumer PROPERTIES LABELS unit)
+
 file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "${TEST_DIR}/*.cpp")
 list(LENGTH TEST_FILES _TEST_COUNT)
 message(STATUS "Collected ${_TEST_COUNT} unit test files under ${TEST_DIR} (recursive)")
