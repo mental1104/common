@@ -1,10 +1,34 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <random>
 #include <stdexcept>
 
 #include "mental1104/concurrency/exponential_backoff.h"
+
+namespace {
+
+/// 固定输出一个合法引擎样本，用于选取均匀分布两端的值。
+struct FixedJitterEngine {
+    using result_type = std::uint32_t;
+
+    /// @return 引擎可返回的最小值。
+    static constexpr result_type min() { return 0; }
+
+    /// @return 引擎可返回的最大值。
+    static constexpr result_type max() {
+        return std::numeric_limits<result_type>::max();
+    }
+
+    /// @return 此实例固定返回的样本。
+    result_type operator()() const { return sample; }
+
+    result_type sample;
+};
+
+}  // namespace
 
 /// 从生成等待到封顶、重置，演示调用方自行执行等待的完整使用流程。
 TEST(ExponentialBackoffTest, BasicSequenceAndCap) {
@@ -171,4 +195,106 @@ TEST(ExponentialBackoffTest, SymmetricJitterRejectsInvalidRatio) {
 
     EXPECT_THROW((void)backoff.next(-0.1, rng), std::invalid_argument);
     EXPECT_THROW((void)backoff.next(1.1, rng), std::invalid_argument);
+}
+
+/// 验证比例先于零时长快路径校验，所有非法比例均保留引擎状态。
+TEST(ExponentialBackoffTest,
+    IndependentJitterRejectsInvalidRatiosBeforeSampling) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    const double invalid_ratios[] = {-0.1, 1.1,
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()};
+    std::mt19937 rng(123);
+    const auto original_rng = rng;
+
+    for (const double ratio : invalid_ratios) {
+        SCOPED_TRACE(ratio);
+        EXPECT_THROW(ExponentialBackoff::with_symmetric_jitter(
+                         milliseconds(10), ratio, rng),
+            std::invalid_argument);
+        EXPECT_THROW(ExponentialBackoff::with_symmetric_jitter(
+                         milliseconds::zero(), ratio, rng),
+            std::invalid_argument);
+    }
+    EXPECT_TRUE(rng == original_rng);
+}
+
+/// 验证负时长在零比例和非零比例下均抛出异常，且不消耗随机样本。
+TEST(ExponentialBackoffTest,
+    IndependentJitterRejectsNegativeDelayBeforeSampling) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    std::mt19937 rng(123);
+    const auto original_rng = rng;
+
+    EXPECT_THROW(
+        ExponentialBackoff::with_symmetric_jitter(milliseconds(-1), 0.0, rng),
+        std::invalid_argument);
+    EXPECT_THROW(
+        ExponentialBackoff::with_symmetric_jitter(milliseconds(-1), 0.5, rng),
+        std::invalid_argument);
+    EXPECT_TRUE(rng == original_rng);
+}
+
+/// 验证零比例保留完整的极大时长，零时长接受比例上界，两者均不采样。
+TEST(ExponentialBackoffTest, IndependentJitterPreservesZeroFastPaths) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    std::mt19937 rng(123);
+    const auto original_rng = rng;
+
+    EXPECT_EQ(ExponentialBackoff::with_symmetric_jitter(
+                  milliseconds::max(), 0.0, rng),
+        milliseconds::max());
+    EXPECT_EQ(ExponentialBackoff::with_symmetric_jitter(
+                  milliseconds::zero(), 1.0, rng),
+        milliseconds::zero());
+    EXPECT_TRUE(rng == original_rng);
+}
+
+/// 验证极大时长能向下抖动，也能在超出毫秒表示范围时饱和。
+TEST(ExponentialBackoffTest, IndependentJitterHandlesExtremeDurations) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    const auto max_delay = milliseconds::max();
+    // 2 的整数次幂可精确表示，取分布下界时结果正好减半。
+    const auto large_delay = max_delay / 2 + milliseconds(1);
+    FixedJitterEngine low{FixedJitterEngine::min()};
+    FixedJitterEngine high{FixedJitterEngine::max() - 1};
+
+    EXPECT_EQ(ExponentialBackoff::with_symmetric_jitter(large_delay, 0.5, low),
+        large_delay / 2);
+    EXPECT_EQ(ExponentialBackoff::with_symmetric_jitter(max_delay, 1.0, high),
+        max_delay);
+
+    // 正比例也可能得到恰好为 1 的倍率。最大计数转成 double 仍可能越界。
+    const double tiny_ratio = std::numeric_limits<double>::epsilon() / 4;
+    EXPECT_EQ(
+        ExponentialBackoff::with_symmetric_jitter(max_delay, tiny_ratio, low),
+        max_delay);
+}
+
+/// 验证比例为 1 时允许量化为零，半毫秒仍四舍五入。
+TEST(ExponentialBackoffTest, IndependentJitterRoundsToNonnegativeMilliseconds) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    FixedJitterEngine low{FixedJitterEngine::min()};
+
+    EXPECT_EQ(
+        ExponentialBackoff::with_symmetric_jitter(milliseconds(3), 1.0, low),
+        milliseconds::zero());
+    EXPECT_EQ(
+        ExponentialBackoff::with_symmetric_jitter(milliseconds(3), 0.5, low),
+        milliseconds(2));
+}
+
+/// 验证表示范围饱和独立于实例的基准上限。
+TEST(ExponentialBackoffTest, SymmetricJitterCanExceedBaseCap) {
+    using std::chrono::milliseconds;
+    FixedJitterEngine high{FixedJitterEngine::max() - 1};
+    mental1104::ExponentialBackoff backoff(10, 10);
+
+    EXPECT_EQ(backoff.next(1.0, high), milliseconds(20));
 }

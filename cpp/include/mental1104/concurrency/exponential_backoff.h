@@ -1,9 +1,9 @@
 #ifndef MENTAL1104_CONCURRENCY_EXPONENTIAL_BACKOFF_H
 #define MENTAL1104_CONCURRENCY_EXPONENTIAL_BACKOFF_H
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 
@@ -39,10 +39,10 @@ public:
     std::chrono::milliseconds next();
 
     /// 推进基准序列后，对本次等待施加抖动；抖动结果可超过基准上限。
-    /// @param jitter_ratio 对称抖动比例，范围 [0, 1]；越界抛 invalid_argument。
-    ///                    越界时基准序列仍已推进。
-    /// @param rng 借用的随机引擎；非零等待且比例非零时推进其状态，不保存引用。
-    /// @return 抖动后四舍五入至毫秒、且不小于零的等待时长。
+    /// @param jitter_ratio 有限的对称抖动比例，范围为 [0, 1]。
+    /// @param rng 借用的随机引擎，仅在采样时推进其状态，不保存引用。
+    /// @return 四舍五入至毫秒的非负时长，超出表示范围时饱和至时长上限。
+    /// @throws std::invalid_argument 比例非法时抛出，此时基准序列已推进。
     template <typename UniformRandomBitGenerator>
     std::chrono::milliseconds next(
         double jitter_ratio, UniformRandomBitGenerator &rng) {
@@ -50,16 +50,24 @@ public:
     }
 
     /// 独立计算对称随机抖动，不读取或修改任何退避实例。
-    /// @param delay 基准等待；调用方保证抖动和取整结果可表示。
-    /// @param jitter_ratio 对称抖动比例，范围 [0, 1]；越界抛 invalid_argument。
-    /// @param rng 借用的随机引擎；采样会推进其状态，不保存引用。
-    /// @return 零比例或零时长直接返回 delay，否则返回取整且截断至非负的时长。
+    /// @param delay 非负的基准等待时长。
+    /// @param jitter_ratio 有限的对称抖动比例，范围为 [0, 1]。
+    /// @param rng 借用的随机引擎，仅在采样时推进其状态，不保存引用。
+    /// @return 零比例或零时长直接返回 delay，否则四舍五入至毫秒。
+    ///         结果非负，超出表示范围时返回 milliseconds::max()。
+    /// @throws std::invalid_argument 时长或比例非法时在采样前抛出。
     template <typename UniformRandomBitGenerator>
     static std::chrono::milliseconds with_symmetric_jitter(
         std::chrono::milliseconds delay, double jitter_ratio,
         UniformRandomBitGenerator &rng) {
-        if (jitter_ratio < 0.0 || jitter_ratio > 1.0) {
-            throw std::invalid_argument("jitter_ratio must be in [0, 1]");
+        using std::chrono::milliseconds;
+        if (!std::isfinite(jitter_ratio) || jitter_ratio < 0.0 ||
+            jitter_ratio > 1.0) {
+            throw std::invalid_argument(
+                "jitter_ratio must be finite and in [0, 1]");
+        }
+        if (delay < milliseconds::zero()) {
+            throw std::invalid_argument("delay must be >= 0");
         }
         // 无需采样时保留原时长及随机引擎状态。
         if (jitter_ratio == 0.0 || delay.count() == 0) {
@@ -68,9 +76,15 @@ public:
 
         std::uniform_real_distribution<double> multiplier(
             1.0 - jitter_ratio, 1.0 + jitter_ratio);
-        auto jittered = static_cast<long long>(
-            std::llround(delay.count() * multiplier(rng)));
-        return std::chrono::milliseconds(std::max<long long>(0, jittered));
+        const double rounded =
+            std::round(static_cast<double>(delay.count()) * multiplier(rng));
+        // 最大计数转成 double 可能向上舍入。用精确的 2^digits 作排他上界。
+        const double upper_bound =
+            std::ldexp(1.0, std::numeric_limits<milliseconds::rep>::digits);
+        if (rounded >= upper_bound) {
+            return milliseconds::max();
+        }
+        return milliseconds(static_cast<milliseconds::rep>(rounded));
     }
 
     /// 将下一次等待恢复到构造时的初始值。
