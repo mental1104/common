@@ -90,6 +90,57 @@ TEST(ExponentialBackoffTest, AcceptsBoundaryArguments) {
     EXPECT_EQ(initial_at_cap.next(), milliseconds(10));
 }
 
+/// 验证乘积超出毫秒表示范围时直接封顶，重置后可重新推进。
+TEST(ExponentialBackoffTest, SaturatesAtMaximumDurationAndResets) {
+    using std::chrono::milliseconds;
+    const auto max_delay = milliseconds::max();
+    const auto initial = max_delay / 2 + milliseconds(1);
+    mental1104::ExponentialBackoff backoff(initial, max_delay, 2);
+
+    EXPECT_EQ(backoff.next(), initial);
+    EXPECT_EQ(backoff.next(), max_delay);
+    EXPECT_EQ(backoff.next(), max_delay);
+    EXPECT_EQ(backoff.next(), max_delay);
+
+    backoff.reset();
+    EXPECT_EQ(backoff.next(), initial);
+    EXPECT_EQ(backoff.next(), max_delay);
+}
+
+/// 验证乘积恰好等于上限时准确到达上限。
+TEST(ExponentialBackoffTest, ReachesCapExactly) {
+    using std::chrono::milliseconds;
+    mental1104::ExponentialBackoff backoff(5, 10, 2);
+
+    EXPECT_EQ(backoff.next(), milliseconds(5));
+    EXPECT_EQ(backoff.next(), milliseconds(10));
+    EXPECT_EQ(backoff.next(), milliseconds(10));
+}
+
+/// 验证上限除以倍率有余数时，等于商的当前值仍可安全相乘。
+TEST(ExponentialBackoffTest, MultipliesAtQuotientWhenCapHasRemainder) {
+    using std::chrono::milliseconds;
+    mental1104::ExponentialBackoff backoff(5, 11, 2);
+
+    EXPECT_EQ(backoff.next(), milliseconds(5));
+    EXPECT_EQ(backoff.next(), milliseconds(10));
+    EXPECT_EQ(backoff.next(), milliseconds(11));
+}
+
+/// 验证极大上限下，单位倍率和零初始值均保持各自的等待时长。
+TEST(ExponentialBackoffTest, PreservesUnitFactorAndZeroAtMaximumCap) {
+    using mental1104::ExponentialBackoff;
+    using std::chrono::milliseconds;
+    const auto max_delay = milliseconds::max();
+    ExponentialBackoff unit_factor(max_delay, max_delay, 1);
+    ExponentialBackoff zero_initial(milliseconds::zero(), max_delay, 2);
+
+    EXPECT_EQ(unit_factor.next(), max_delay);
+    EXPECT_EQ(unit_factor.next(), max_delay);
+    EXPECT_EQ(zero_initial.next(), milliseconds::zero());
+    EXPECT_EQ(zero_initial.next(), milliseconds::zero());
+}
+
 /// 验证关闭抖动后仍沿基准序列推进。
 TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroRatioDeterministic) {
     std::mt19937 rng(123);

@@ -16,7 +16,7 @@ public:
     /// 建立退避序列；首项使用 initial，后续基准等待受 max_delay 限制。
     /// @param initial 初始等待时间，必须大于或等于零。
     /// @param max_delay 后续基准等待上限，必须大于或等于 initial。
-    /// @param factor 每次推进的倍率，必须大于或等于 1。调用方保证乘法不溢出。
+    /// @param factor 每次推进的倍率，必须大于或等于 1。
     /// @throws std::invalid_argument 任一参数违反上述取值约束时抛出。
     ExponentialBackoff(
         std::chrono::milliseconds initial = std::chrono::milliseconds(10),
@@ -34,6 +34,7 @@ public:
               std::chrono::milliseconds(max_ms), factor) {}
 
     /// 返回本次等待并将内部状态推进到受上限限制的下一次等待。
+    /// 在乘法前判断是否需要封顶，避免基准等待的整数乘法溢出。
     /// @return 推进前的基准等待时长。
     std::chrono::milliseconds next();
 

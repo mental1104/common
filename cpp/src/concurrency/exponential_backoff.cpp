@@ -24,10 +24,14 @@ ExponentialBackoff::ExponentialBackoff(std::chrono::milliseconds initial,
 /// 返回本次等待并将内部状态推进到受上限限制的下一次等待。
 /// @return 推进前的等待时长。
 std::chrono::milliseconds ExponentialBackoff::next() {
-    auto delay = this->current_;
-    auto next_delay =
-        std::chrono::milliseconds(this->current_.count() * this->factor_);
-    this->current_ = std::min(next_delay, this->max_);
+    const auto delay = this->current_;
+    // 计数非负且倍率为正，超过向下取整的商就直接封顶，避免先计算乘积。
+    if (delay.count() > this->max_.count() / this->factor_) {
+        this->current_ = this->max_;
+    } else {
+        this->current_ =
+            std::chrono::milliseconds(delay.count() * this->factor_);
+    }
     return delay;
 }
 
