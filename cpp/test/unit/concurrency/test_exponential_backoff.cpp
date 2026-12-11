@@ -28,6 +28,25 @@ struct FixedJitterEngine {
     result_type sample;
 };
 
+/// 记录采样调用并抛出异常，用于区分退避对象和引擎的状态。
+struct ThrowingJitterEngine {
+    using result_type = FixedJitterEngine::result_type;
+
+    /// @return 引擎声明的采样下界。
+    static constexpr result_type min() { return FixedJitterEngine::min(); }
+
+    /// @return 引擎声明的采样上界。
+    static constexpr result_type max() { return FixedJitterEngine::max(); }
+
+    /// @throws std::runtime_error 每次采样都先记录调用再抛出。
+    result_type operator()() {
+        ++calls;
+        throw std::runtime_error("jitter sampling failed");
+    }
+
+    int calls = 0;
+};
+
 }  // namespace
 
 /// 从生成等待到封顶、重置，演示调用方自行执行等待的完整使用流程。
@@ -165,15 +184,29 @@ TEST(ExponentialBackoffTest, PreservesUnitFactorAndZeroAtMaximumCap) {
     EXPECT_EQ(zero_initial.next(), milliseconds::zero());
 }
 
-/// 验证关闭抖动后仍沿基准序列推进。
+/// 验证零比例下沿基准序列推进并封顶，且不消耗随机样本。
 TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroRatioDeterministic) {
     std::mt19937 rng(123);
+    const auto original_rng = rng;
     mental1104::ExponentialBackoff backoff(10, 50, 2);
 
     EXPECT_EQ(backoff.next(0.0, rng), std::chrono::milliseconds(10));
     EXPECT_EQ(backoff.next(0.0, rng), std::chrono::milliseconds(20));
     EXPECT_EQ(backoff.next(0.0, rng), std::chrono::milliseconds(40));
     EXPECT_EQ(backoff.next(0.0, rng), std::chrono::milliseconds(50));
+    EXPECT_EQ(backoff.next(0.0, rng), std::chrono::milliseconds(50));
+    EXPECT_TRUE(rng == original_rng);
+}
+
+/// 验证零时长在非零比例下连续返回零，且不消耗随机样本。
+TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroDelayDeterministic) {
+    std::mt19937 rng(123);
+    const auto original_rng = rng;
+    mental1104::ExponentialBackoff backoff(0, 50, 2);
+
+    EXPECT_EQ(backoff.next(0.5, rng), std::chrono::milliseconds::zero());
+    EXPECT_EQ(backoff.next(0.5, rng), std::chrono::milliseconds::zero());
+    EXPECT_TRUE(rng == original_rng);
 }
 
 /// 验证抖动围绕基准上限采样，结果允许超过基准上限。
@@ -188,13 +221,37 @@ TEST(ExponentialBackoffTest, SymmetricJitterStaysWithinConfiguredWindow) {
     }
 }
 
-/// 验证越界抖动比例保持原有异常契约。
-TEST(ExponentialBackoffTest, SymmetricJitterRejectsInvalidRatio) {
+/// 验证非法比例抛出异常后，基准等待和随机引擎均保持原状态。
+TEST(ExponentialBackoffTest, SymmetricJitterPreservesStateOnInvalidRatio) {
+    using std::chrono::milliseconds;
+    const double invalid_ratios[] = {-0.1, 1.1,
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()};
     std::mt19937 rng(123);
+    const auto original_rng = rng;
+
+    for (const double ratio : invalid_ratios) {
+        SCOPED_TRACE(ratio);
+        mental1104::ExponentialBackoff backoff(10, 50, 2);
+        ASSERT_EQ(backoff.next(), milliseconds(10));
+        EXPECT_THROW((void)backoff.next(ratio, rng), std::invalid_argument);
+        EXPECT_EQ(backoff.next(), milliseconds(20));
+        EXPECT_TRUE(rng == original_rng);
+    }
+}
+
+/// 验证采样异常向调用方传播，退避序列仍从失败前的等待时长继续。
+TEST(ExponentialBackoffTest, SymmetricJitterPreservesBackoffOnSamplingFailure) {
+    using std::chrono::milliseconds;
+    ThrowingJitterEngine rng;
     mental1104::ExponentialBackoff backoff(10, 50, 2);
 
-    EXPECT_THROW((void)backoff.next(-0.1, rng), std::invalid_argument);
-    EXPECT_THROW((void)backoff.next(1.1, rng), std::invalid_argument);
+    ASSERT_EQ(backoff.next(), milliseconds(10));
+    EXPECT_THROW((void)backoff.next(0.5, rng), std::runtime_error);
+    EXPECT_EQ(rng.calls, 1);
+    EXPECT_EQ(backoff.next(), milliseconds(20));
+    EXPECT_EQ(backoff.next(), milliseconds(40));
 }
 
 /// 验证比例先于零时长快路径校验，所有非法比例均保留引擎状态。
@@ -290,11 +347,15 @@ TEST(ExponentialBackoffTest, IndependentJitterRoundsToNonnegativeMilliseconds) {
         milliseconds(2));
 }
 
-/// 验证表示范围饱和独立于实例的基准上限。
-TEST(ExponentialBackoffTest, SymmetricJitterCanExceedBaseCap) {
+/// 验证抖动成功后基准序列恰好推进一次，封顶后抖动仍可超过基准上限。
+TEST(ExponentialBackoffTest, SymmetricJitterAdvancesBaseOnceOnSuccess) {
     using std::chrono::milliseconds;
+    FixedJitterEngine low{FixedJitterEngine::min()};
     FixedJitterEngine high{FixedJitterEngine::max() - 1};
-    mental1104::ExponentialBackoff backoff(10, 10);
+    mental1104::ExponentialBackoff backoff(10, 30);
 
-    EXPECT_EQ(backoff.next(1.0, high), milliseconds(20));
+    EXPECT_EQ(backoff.next(0.5, low), milliseconds(5));
+    EXPECT_EQ(backoff.next(), milliseconds(20));
+    EXPECT_EQ(backoff.next(1.0, high), milliseconds(60));
+    EXPECT_EQ(backoff.next(), milliseconds(30));
 }

@@ -38,15 +38,19 @@ public:
     /// @return 推进前的基准等待时长。
     std::chrono::milliseconds next();
 
-    /// 推进基准序列后，对本次等待施加抖动；抖动结果可超过基准上限。
+    /// 对当前基准等待施加抖动，成功后将基准序列推进一次。
+    /// 参数校验或采样的异常原样传播，退避对象保持原状态。
     /// @param jitter_ratio 有限的对称抖动比例，范围为 [0, 1]。
-    /// @param rng 借用的随机引擎，仅在采样时推进其状态，不保存引用。
-    /// @return 四舍五入至毫秒的非负时长，超出表示范围时饱和至时长上限。
-    /// @throws std::invalid_argument 比例非法时抛出，此时基准序列已推进。
+    /// @param rng 借用的随机引擎。采样异常时，引擎状态由调用方管理。
+    /// @return 四舍五入至毫秒的非负时长，可超过基准上限，超出表示范围时饱和。
+    /// @throws std::invalid_argument 比例非法时在采样前抛出。
     template <typename UniformRandomBitGenerator>
     std::chrono::milliseconds next(
         double jitter_ratio, UniformRandomBitGenerator &rng) {
-        return with_symmetric_jitter(next(), jitter_ratio, rng);
+        const auto jittered =
+            with_symmetric_jitter(this->current_, jitter_ratio, rng);
+        this->next();
+        return jittered;
     }
 
     /// 独立计算对称随机抖动，不读取或修改任何退避实例。
