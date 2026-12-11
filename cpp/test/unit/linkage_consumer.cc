@@ -48,7 +48,7 @@ mental1104::Task consumer_task(int &steps) {
 /// 组合调用方私有类型和库中的固定签名实现，检验真实的分离编译边界。
 /// @return 不含模板内部对象的可观察结果。
 Observation observe_consumer() {
-    auto cache = mental1104::make_lru_cache<int, int>(
+    auto cache = mental1104::make_lru_cache(
         2, [](int value) { return value + 1; });
     BasicBloomFilter<PrivateKey, PrivateHash> filter(100, 0.01);
     filter.insert(PrivateKey{7});

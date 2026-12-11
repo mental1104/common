@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 #include "mental1104/core/cache.h"
@@ -17,36 +19,6 @@ std::uint64_t workload(std::uint64_t key, int rounds) {
     for (int i = 0; i < rounds; ++i) key = key * 6364136223846793005ULL + 1;
     return key;
 }
-
-// 重构前 LRU 算法的单参数快照（原 tuple key、std::function、链表及
-// operator[]）。 仅用在单线程正容量基准，不把旧代码的不安全并发当作可比实现。
-class LegacyLRU {
-    typedef std::tuple<std::uint64_t> Key;
-    typedef std::list<std::pair<Key, std::uint64_t>> List;
-    std::unordered_map<Key, List::iterator, mental1104::TupleHash> index;
-    List order;
-    std::function<std::uint64_t(std::uint64_t)> func;
-
-public:
-    explicit LegacyLRU(std::function<std::uint64_t(std::uint64_t)> f)
-        : func(f) {}
-    std::uint64_t operator()(std::uint64_t n) {
-        Key key(n);
-        auto found = index.find(key);
-        if (found != index.end()) {
-            order.splice(order.begin(), order, found->second);
-            return found->second->second;
-        }
-        auto value = func(n);
-        order.emplace_front(key, value);
-        index[key] = order.begin();
-        if (index.size() > 128) {
-            index.erase(order.back().first);
-            order.pop_back();
-        }
-        return value;
-    }
-};
 
 struct Usage {
     double user = 0, sys = 0, rss = 0;
@@ -69,23 +41,73 @@ Usage usage() {
     return result;
 }
 
+// 仅在计时循环外同步阶段，禁止其他线程的预热/采样污染共享缓存统计差值。
+class PhaseBarrier {
+    std::mutex mutex;
+    std::condition_variable changed;
+    int arrived = 0;
+    std::size_t generation = 0;
+
+public:
+    void wait(int participants) {
+        std::unique_lock<std::mutex> lock(mutex);
+        const std::size_t current = generation;
+        if (++arrived == participants) {
+            arrived = 0;
+            ++generation;
+            changed.notify_all();
+        } else
+            changed.wait(lock, [&] { return generation != current; });
+    }
+};
+struct CacheSample {
+    bool available = false;
+    std::size_t hits = 0, misses = 0;
+};
+template <typename Cache>
+auto sample_cache(const Cache& cache, int)
+    -> decltype(cache.cache_info(), CacheSample()) {
+    const auto info = cache.cache_info();
+    CacheSample sample;
+    sample.available = true;
+    sample.hits = info.hits;
+    sample.misses = info.misses;
+    return sample;
+}
+// 直接调用没有缓存命中率，不把它伪装为 0% 命中。
+template <typename Callable>
+CacheSample sample_cache(const Callable&, long) {
+    return CacheSample();
+}
+
 // 吞吐与逐调用读钟分开。资源为进程差值；RSS 为进程累计峰值（KiB）。
 // 多线程时只由线程 0 写资源/延迟计数，延迟样本期间其他线程同样执行采样。
 // 框架输出各 trial、mean/stddev/cv；采样延迟包含读钟开销和系统调度噪声。
 template <typename Cache>
-void measure(benchmark::State& state, Cache& cache, int hit_percent) {
+void measure(benchmark::State& state, Cache& cache, int hot_request_percent,
+    PhaseBarrier* phase = NULL) {
     for (std::uint64_t i = 0; i < 64; ++i) benchmark::DoNotOptimize(cache(i));
     std::uint64_t iteration = 0;
     auto key = [&]() -> std::uint64_t {
         std::uint64_t n = iteration++;
-        return n % 100 < static_cast<std::uint64_t>(hit_percent) ? n % 64
-                                                                 : 1000 + n;
+        return n % 100 < static_cast<std::uint64_t>(hot_request_percent)
+                   ? n % 64
+                   : 1000 + n;
     };
+    if (phase) phase->wait(state.threads());
+    CacheSample cache_before;
+    if (state.thread_index() == 0) cache_before = sample_cache(cache, 0);
+    if (phase) phase->wait(state.threads());
     Usage before = usage();
     auto start = std::chrono::steady_clock::now();
     for (auto _ : state) benchmark::DoNotOptimize(cache(key()));
     auto end = std::chrono::steady_clock::now();
     Usage after = usage();
+    if (phase) phase->wait(state.threads());
+    CacheSample cache_after;
+    if (state.thread_index() == 0) cache_after = sample_cache(cache, 0);
+    // 起止统计由线程 0 读取，所有线程等待快照完成后才进入额外延迟采样。
+    if (phase) phase->wait(state.threads());
     state.counters["ops_per_second"] = benchmark::Counter(
         static_cast<double>(state.iterations()), benchmark::Counter::kIsRate);
     std::vector<double> latency;
@@ -97,6 +119,20 @@ void measure(benchmark::State& state, Cache& cache, int hit_percent) {
                 .count());
     }
     if (state.thread_index() != 0) return;
+    state.counters["hot_request_pct"] = hot_request_percent;
+    if (cache_before.available && cache_after.available) {
+        const std::size_t hits = cache_after.hits - cache_before.hits;
+        const std::size_t misses = cache_after.misses - cache_before.misses;
+        const std::size_t calls = hits + misses;
+        // 只由线程 0 输出共享差值，避免框架合并计数器时重复统计。
+        state.counters["measured_hits"] = static_cast<double>(hits);
+        state.counters["measured_misses"] = static_cast<double>(misses);
+        state.counters["hit_rate_pct"] = calls ? 100.0 * hits / calls : 0;
+        if (calls !=
+            static_cast<std::size_t>(state.iterations()) * state.threads())
+            state.SkipWithError(
+                "cache statistics include work outside throughput phase");
+    }
     std::sort(latency.begin(), latency.end());
     state.counters["p50_ns"] = latency[511];
     state.counters["p95_ns"] = latency[972];
@@ -127,12 +163,6 @@ void BM_Direct(benchmark::State& state) {
     };
     measure(state, direct, static_cast<int>(state.range(0)));
 }
-void BM_LegacyLRU(benchmark::State& state) {
-    LegacyLRU cache([&](std::uint64_t n) {
-        return workload(n, static_cast<int>(state.range(1)));
-    });
-    measure(state, cache, static_cast<int>(state.range(0)));
-}
 void BM_LRU(benchmark::State& state) {
     auto cache = mental1104::make_lru_cache([&](std::uint64_t n) {
         return workload(n, static_cast<int>(state.range(1)));
@@ -152,22 +182,25 @@ void BM_Unlimited(benchmark::State& state) {
 }
 
 // 各 trial/线程共享同一缓存，实际争用同一把锁；不把每线程私有缓存当作争用。
+struct LightWorkload {
+    std::uint64_t operator()(std::uint64_t n) const { return workload(n, 0); }
+};
 template <typename P>
 void BM_Contended(benchmark::State& state) {
-    typedef mental1104::MemoizedFunction<
-        std::function<std::uint64_t(std::uint64_t)>,
+    typedef mental1104::cache_detail::MemoizedFunction<LightWorkload,
         std::uint64_t(std::uint64_t), P>
         Cache;
-    static Cache shared(128, [](std::uint64_t n) { return workload(n, 0); });
-    measure(state, shared, 100);
+    static Cache shared(128, LightWorkload());
+    static PhaseBarrier phase;
+    measure(state, shared, static_cast<int>(state.range(0)), &phase);
 }
 void arguments(benchmark::internal::Benchmark* b) {
-    for (int rate : {0, 50, 90, 100})
-        for (int rounds : {0, 128}) b->Args({rate, rounds});
+    // 第一个参数为热点请求比例，不承诺与实际命中率相等。
+    for (int hot_request_percent : {0, 50, 90, 100})
+        for (int rounds : {0, 128}) b->Args({hot_request_percent, rounds});
     b->UseRealTime()->MinTime(0.05)->MinWarmUpTime(0.01)->Repetitions(5);
 }
 BENCHMARK(BM_Direct)->Apply(arguments);
-BENCHMARK(BM_LegacyLRU)->Apply(arguments);
 BENCHMARK(BM_LRU)->Apply(arguments);
 BENCHMARK(BM_LFU)->Apply(arguments);
 BENCHMARK(BM_Unlimited)
@@ -176,6 +209,8 @@ BENCHMARK(BM_Unlimited)
     ->MinWarmUpTime(0.01)
     ->Repetitions(5);
 BENCHMARK_TEMPLATE(BM_Contended, mental1104::cache_detail::LRU)
+    ->Arg(50)
+    ->Arg(100)
     ->UseRealTime()
     ->Threads(1)
     ->Threads(4)
@@ -183,6 +218,8 @@ BENCHMARK_TEMPLATE(BM_Contended, mental1104::cache_detail::LRU)
     ->MinWarmUpTime(0.01)
     ->Repetitions(5);
 BENCHMARK_TEMPLATE(BM_Contended, mental1104::cache_detail::LFU)
+    ->Arg(50)
+    ->Arg(100)
     ->UseRealTime()
     ->Threads(1)
     ->Threads(4)

@@ -50,6 +50,14 @@ set_target_properties(test_cache_exception_consumer PROPERTIES
 add_test(NAME test_cache_exception_consumer COMMAND test_cache_exception_consumer)
 set_tests_properties(test_cache_exception_consumer PROPERTIES LABELS unit)
 
+# 析构重入回归使用独立看门线程，CTest 再提供进程级超时兜底。
+add_executable(test_cache_reentrant_consumer "${TEST_DIR}/cache_reentrant_consumer.cc")
+target_link_libraries(test_cache_reentrant_consumer PRIVATE mental1104)
+set_target_properties(test_cache_reentrant_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_cache_reentrant_consumer COMMAND test_cache_reentrant_consumer)
+set_tests_properties(test_cache_reentrant_consumer PROPERTIES LABELS unit TIMEOUT 15)
+
 file(GLOB_RECURSE TEST_FILES CONFIGURE_DEPENDS "${TEST_DIR}/*.cpp")
 list(LENGTH TEST_FILES _TEST_COUNT)
 message(STATUS "Collected ${_TEST_COUNT} unit test files under ${TEST_DIR} (recursive)")

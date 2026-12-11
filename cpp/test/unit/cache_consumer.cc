@@ -36,7 +36,23 @@ int main() {
     if (mental1104::detail::to_string(unlimited) !=
         "{hits: 1, misses: 1, currsize: 1, maxsize: unbounded}")
         return 7;
-    mental1104::LRUCache<int, int> legacy =
-        mental1104::make_lru_cache<int, int>(2, [](int x) { return x; });
-    return legacy(42) == 42 ? 0 : 6;
+    auto identity = mental1104::make_lru_cache(2, [](int x) { return x; });
+    if (identity(42) != 42) return 6;
+    auto by_size =
+        mental1104::make_lfu_cache([](const std::string& text) { return text; },
+            [](const std::string& text) { return text.size(); });
+    if (by_size("abc") != "abc" || by_size("xyz") != "abc" ||
+        by_size.cache_info().maxsize != 128)
+        return 8;
+    auto by_text = mental1104::make_cache(
+        [](int n) { return n; }, [](int n) { return std::to_string(n % 10); });
+    if (by_text(1) != 1 || by_text(11) != 1) return 9;
+    int (*empty)(int) = NULL;
+    try {
+        auto invalid = mental1104::make_cache(empty);
+        (void)invalid;
+        return 10;
+    } catch (const std::invalid_argument&) {
+    }
+    return 0;
 }

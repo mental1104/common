@@ -13,8 +13,6 @@
 #include "mental1104/log.h"
 #include "mental1104/logging/adapters/cache_printer.h"
 
-using mental1104::LFUCache;
-using mental1104::LRUCache;
 using mental1104::make_cache;
 using mental1104::make_lfu_cache;
 using mental1104::make_lru_cache;
@@ -253,7 +251,7 @@ TEST(ContainerPrinterTest, PrintUnorderMap) {
 }
 
 // 日志适配只读取线程安全统计，不暴露内部条目。
-TEST(LRUCacheTest, PrintStatistics) {
+TEST(LRUFunctionCacheTest, PrintStatistics) {
   auto cache = make_lru_cache(3, [](int x) { return x * x; });
   cache(1);
   cache(1);
@@ -261,7 +259,7 @@ TEST(LRUCacheTest, PrintStatistics) {
       "{hits: 1, misses: 1, currsize: 1, maxsize: 3}");
 }
 
-TEST(LFUCacheTest, PrintStatistics) {
+TEST(LFUFunctionCacheTest, PrintStatistics) {
   auto cache = make_lfu_cache(3, [](int x) { return x * x; });
   cache(2);
   EXPECT_EQ(mental1104::log_detail::format_value(cache),

@@ -186,7 +186,6 @@ This file captures recent work plus portability guidance, grouped by language.
 - `log.h`: `mental1104::LogLevel` enum; `get_log_level` / `set_log_level`; `log` and `logf` helpers.
 - `log.h` macros: `M1104_LOG_DEBUG/INFO/WARNING/ERROR` and formatted `M1104_LOG_*F`.
 - `log.h` behavior: uses spdlog when available, otherwise stdout/stderr; log level from `MENTAL1104_LOG_LEVEL` or `M1104_LOG_DEFAULT_LEVEL`.
-- `log/adapters/cache_printer.h`: `log_detail::format_value` for `LRUCache`/`LFUCache` structured logging.
 
 ### Portability Guidance
 

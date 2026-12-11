@@ -40,8 +40,8 @@ void disable_faults() {
 
 template <typename Policy>
 bool check_policy() {
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        Policy, Extract, Hash, Equal>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), Policy, Extract, Hash, Equal>
         Cache;
     // 包括 miss、命中频率更新、删除、清理四条路径。
     for (int kind = 0; kind < 4; ++kind) {
@@ -54,6 +54,7 @@ bool check_policy() {
                 int* countdown[] = {&allocation_countdown, &hash_countdown,
                     &key_countdown, &equal_countdown};
                 *countdown[kind] = point;
+                bool threw = false;
                 try {
                     if (operation == 0) (void)cache(3);
                     if (operation == 1) (void)cache(1);
@@ -61,8 +62,17 @@ bool check_policy() {
                     if (operation == 3) cache.cache_clear();
                 } catch (const std::bad_alloc&) {
                     ++failed;
+                    threw = true;
                 }
                 disable_faults();
+                if (threw) {
+                    // 失败的插入/访问/删除/清理不能提前淘汰原有两个条目。
+                    const auto before_probe = cache.cache_info();
+                    if (before_probe.currsize != 2 || cache(1) != 2 ||
+                        cache(2) != 4 ||
+                        cache.cache_info().misses != before_probe.misses)
+                        return false;
+                }
                 if (!Policy::unbounded && cache.cache_info().currsize > 2)
                     return false;
                 if (cache.cache_info().policy_buckets >

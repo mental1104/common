@@ -110,39 +110,33 @@ typedef ::testing::Types<mental1104::cache_detail::LRU,
 TYPED_TEST_SUITE(CachePolicyTest, Policies);
 }  // namespace
 
-TEST(FunctionCache, CallableFormsAndLegacyAPI) {
+TEST(FunctionCache, CallableFormsAndExplicitDisambiguation) {
     auto f = mental1104::make_lru_cache(twice);
     static_assert(std::is_same<decltype(f),
-                      mental1104::MemoizedFunction<int (*)(int), int(int),
-                          mental1104::cache_detail::LRU>>::value,
+                      mental1104::cache_detail::MemoizedFunction<int (*)(int),
+                          int(int), mental1104::cache_detail::LRU>>::value,
         "automatic factories retain the concrete function pointer");
     auto p = mental1104::make_lfu_cache(&twice);
     auto o = mental1104::make_cache(Functor());
+    // std::function 由调用方主动选择，缓存不再强制类型擦除。
     std::function<int(int)> function = twice;
     auto s = mental1104::make_cache(function);
-    auto explicit_signature =
-        mental1104::make_lru_cache<int, int>(2, Overloaded());
-    mental1104::LRUCache<int, int> legacy =
-        mental1104::make_lru_cache<int, int>(2, twice);
-    mental1104::LFUCache<int, int> old_lfu(2, twice);
-    auto old_unlimited = mental1104::make_cache<int, int>(twice);
-    auto free_overload = mental1104::make_lru_cache<int, int>(2, overloaded);
-    EXPECT_EQ(free_overload(3), 6);
-    auto default_overload = mental1104::make_lfu_cache<int, int>(overloaded);
-    EXPECT_EQ(default_overload(3), 6);
-    auto unlimited_overload = mental1104::make_cache<int, int>(overloaded);
-    EXPECT_EQ(unlimited_overload(3), 6);
+    auto object =
+        mental1104::make_lru_cache(2, [](int x) { return Overloaded()(x); });
+    auto pointer = static_cast<int (*)(int)>(overloaded);
+    auto free_overload = mental1104::make_lru_cache(2, pointer);
+    auto default_overload = mental1104::make_lfu_cache(pointer);
+    auto unlimited_overload = mental1104::make_cache(pointer);
+    EXPECT_EQ(f(3) + p(3) + o(3) + s(3) + object(3) + free_overload(3) +
+                  default_overload(3) + unlimited_overload(3),
+        48);
     EXPECT_EQ(overloaded(1.5), 3.0);
-    auto default_explicit = mental1104::make_lfu_cache<int, int>(twice);
-    EXPECT_EQ(f(3) + p(3) + o(3) + s(3) + explicit_signature(3) + legacy(3) +
-                  old_lfu(3) + old_unlimited(3) + default_explicit(3),
-        54);
     auto moved_callable = mental1104::make_lru_cache(MoveOnly());
     EXPECT_EQ(moved_callable(3), 6);
 }
 
 TYPED_TEST(CachePolicyTest, OwnershipMoveReferencesAndNonDefaultValue) {
-    typedef mental1104::MemoizedFunction<
+    typedef mental1104::cache_detail::MemoizedFunction<
         std::function<Value(const std::string&, int)>,
         Value(const std::string&, int), TypeParam>
         Cache;
@@ -181,8 +175,8 @@ TEST(FunctionCache, ZeroAndMultipleArgumentsAndMovedInput) {
 
 TYPED_TEST(CachePolicyTest, CustomKeyHashEqualityAndFailureRecovery) {
     std::shared_ptr<bool> fail(new bool(false));
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        TypeParam, Extract, Hash, Equal>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), TypeParam, Extract, Hash, Equal>
         Cache;
     int calls = 0;
     Cache cached(
@@ -249,19 +243,20 @@ TEST(FunctionCache, LFUBucketsAndSaturation) {
     mental1104::cache_detail::OrderedPolicy<int, int, std::hash<int>,
         std::equal_to<int>, true, unsigned char>
         policy{std::hash<int>(), std::equal_to<int>()};
-    policy.insert(1, std::shared_ptr<const int>(new int(1)), 2);
-    policy.insert(2, std::shared_ptr<const int>(new int(2)), 2);
+    mental1104::cache_detail::RetiredValues<int> retired;
+    policy.insert(1, std::shared_ptr<const int>(new int(1)), 2, retired);
+    policy.insert(2, std::shared_ptr<const int>(new int(2)), 2, retired);
     for (int i = 0; i < 1000; ++i) {
         EXPECT_EQ(*policy.find(1), 1);
         EXPECT_LE(policy.bucket_count(), policy.size());
     }
     for (int i = 0; i < 1000; ++i) policy.find(2);
-    policy.insert(3, std::shared_ptr<const int>(new int(3)), 2);
+    policy.insert(3, std::shared_ptr<const int>(new int(3)), 2, retired);
     EXPECT_FALSE(policy.find(1));  // 饱和同频率按 LRU 淘汰。
     EXPECT_TRUE(policy.find(2));
-    EXPECT_TRUE(policy.erase(2));
+    EXPECT_TRUE(policy.erase(2, retired));
     EXPECT_EQ(policy.bucket_count(), 1u);
-    EXPECT_TRUE(policy.erase(3));
+    EXPECT_TRUE(policy.erase(3, retired));
     EXPECT_EQ(policy.bucket_count(), 0u);
 }
 
@@ -286,8 +281,8 @@ TEST(FunctionCache, ZeroCapacityAndUnlimited) {
 
 TYPED_TEST(CachePolicyTest, BusinessAndValueExceptions) {
     bool fail = true;
-    typedef mental1104::MemoizedFunction<std::function<FaultValue(int)>,
-        FaultValue(int), TypeParam>
+    typedef mental1104::cache_detail::MemoizedFunction<
+        std::function<FaultValue(int)>, FaultValue(int), TypeParam>
         Cache;
     Cache cached(1, [&](int n) {
         if (fail) throw std::runtime_error("business");
@@ -309,8 +304,8 @@ TYPED_TEST(CachePolicyTest, BusinessAndValueExceptions) {
 }
 
 TYPED_TEST(CachePolicyTest, StatisticsClearEraseAndRecursion) {
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        TypeParam>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), TypeParam>
         Cache;
     Cache* self = NULL;
     Cache cached(128,
@@ -330,8 +325,8 @@ TYPED_TEST(CachePolicyTest, StatisticsClearEraseAndRecursion) {
 
 TYPED_TEST(CachePolicyTest, ConcurrentMissAndHit) {
     Gate gate;
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        TypeParam>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), TypeParam>
         Cache;
     Cache cached(8, [&](int) { return gate.enter(); });
     std::future<int> a =
@@ -356,8 +351,8 @@ TYPED_TEST(CachePolicyTest, ConcurrentMissAndHit) {
 }
 
 TYPED_TEST(CachePolicyTest, InFlightInvalidationAndDifferentKeys) {
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        TypeParam>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), TypeParam>
         Cache;
     for (int clear = 0; clear < 2; ++clear) {
         Gate gate;
@@ -380,8 +375,8 @@ TYPED_TEST(CachePolicyTest, InFlightInvalidationAndDifferentKeys) {
 }
 
 TYPED_TEST(CachePolicyTest, ConcurrentManagementAndEviction) {
-    typedef mental1104::MemoizedFunction<std::function<int(int)>, int(int),
-        TypeParam>
+    typedef mental1104::cache_detail::MemoizedFunction<std::function<int(int)>,
+        int(int), TypeParam>
         Cache;
     Cache cached(8, [](int n) { return n * 2; });
     std::vector<std::thread> threads;
@@ -415,4 +410,63 @@ TEST(FunctionCache, OwningKeyForMoveOnlyInput) {
     EXPECT_EQ(cached(std::unique_ptr<int>(new int(21))), 42);
     EXPECT_EQ(calls, 1);
     EXPECT_TRUE(cached.cache_erase(std::unique_ptr<int>(new int(21))));
+}
+
+TEST(FunctionCache, DefaultHashAndCustomKeyWithDefaultCapacity) {
+    int lru_calls = 0, lfu_calls = 0;
+    auto lru = mental1104::make_lru_cache(
+        [&](int n) {
+            ++lru_calls;
+            return n;
+        },
+        [](int n) { return n % 10; });
+    EXPECT_EQ(lru(1), 1);
+    EXPECT_EQ(lru(11), 1);
+    EXPECT_EQ(lru_calls, 1);
+    EXPECT_EQ(lru.cache_info().maxsize, 128u);
+    auto lfu = mental1104::make_lfu_cache(
+        [&](const std::string& text) {
+            ++lfu_calls;
+            return text.size();
+        },
+        [](const std::string& text) { return text.substr(0, 1); });
+    EXPECT_EQ(lfu("abc"), 3u);
+    EXPECT_EQ(lfu("also"), 3u);
+    EXPECT_EQ(lfu_calls, 1);
+    EXPECT_EQ(lfu.cache_info().maxsize, 128u);
+    auto tuple = mental1104::make_cache(
+        twice, [](int n) { return std::make_tuple(n % 10, 42); });
+    EXPECT_EQ(tuple(1), 2);
+    EXPECT_EQ(tuple(11), 2);
+    EXPECT_EQ(tuple.cache_info().hits, 1u);
+    auto explicit_capacity = mental1104::make_lfu_cache(
+        2, twice, [](int n) { return std::to_string(n % 10); });
+    EXPECT_EQ(explicit_capacity(1), 2);
+    EXPECT_EQ(explicit_capacity(11), 2);
+    EXPECT_EQ(explicit_capacity.cache_info().maxsize, 2u);
+    auto custom = mental1104::make_lru_cache(twice, Extract(),
+        Hash(std::shared_ptr<bool>(new bool(false))), Equal());
+    EXPECT_EQ(custom(1), 2);
+    EXPECT_EQ(custom(11), 2);
+    EXPECT_EQ(custom.cache_info().maxsize, 128u);
+}
+
+TEST(FunctionCache, RejectsEmptyCallableAtConstruction) {
+    int (*pointer)(int) = NULL;
+    std::function<int(int)> function;
+    EXPECT_THROW(mental1104::make_lru_cache(pointer), std::invalid_argument);
+    EXPECT_THROW(mental1104::make_lfu_cache(0, pointer), std::invalid_argument);
+    EXPECT_THROW(mental1104::make_cache(pointer), std::invalid_argument);
+    EXPECT_THROW(
+        mental1104::make_lru_cache(0, function), std::invalid_argument);
+    EXPECT_THROW(mental1104::make_lfu_cache(function), std::invalid_argument);
+    EXPECT_THROW(mental1104::make_cache(function), std::invalid_argument);
+    // 普通对象不需要 bool 转换；有效 std::function 继续作为具体 Callable 存储。
+    auto valid = mental1104::make_cache(Functor());
+    EXPECT_EQ(valid(21), 42);
+#if M1104_HAS_CXX17
+    int (*noexcept_pointer)(int) noexcept = nullptr;
+    EXPECT_THROW(
+        mental1104::make_cache(noexcept_pointer), std::invalid_argument);
+#endif
 }
