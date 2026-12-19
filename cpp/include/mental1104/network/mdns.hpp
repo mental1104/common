@@ -1,14 +1,17 @@
 #pragma once
 
-// 此接口要求 C++17；构建系统只在满足标准时编译其运行时，不抬高基础库的标准。
+#include "mental1104/std/environment/compiler_support.h"
 
 #include <cstdint>
 #include <map>
 #include <memory>
+#if M1104_HAS_CXX17
 #include <optional>
+#endif
 #include <string>
 
-namespace mental1104::network {
+namespace mental1104 {
+namespace network {
 
 /// mDNS 服务发布和发现使用的服务描述。
 struct MdnsServiceInfo {
@@ -40,9 +43,14 @@ struct MdnsEndpoint {
     std::map<std::string, std::string> txt_records;
 };
 
-/// 跨平台 mDNS 服务管理接口。
-///
-/// 底层实现通过私有 backend 隔离平台差异，避免调用方依赖 Avahi 或 Bonjour。
+/// 查询结果为空表示没有可用端点。调用方与库需使用相同的标准配置。
+#if M1104_HAS_CXX17
+using MdnsLookupResult = std::optional<MdnsEndpoint>;
+#else
+using MdnsLookupResult = std::unique_ptr<MdnsEndpoint>;
+#endif
+
+/// 尚未接入 Avahi 或 Bonjour，不提供实际的服务发布和发现。
 class MdnsClient {
 public:
     MdnsClient();
@@ -54,15 +62,15 @@ public:
     MdnsClient(const MdnsClient&) = delete;
     MdnsClient& operator=(const MdnsClient&) = delete;
 
-    /// 发布一个局域网 DNS-SD 服务。
+    /// 当前始终返回 false，即使服务信息完整也不会发布。
     bool Publish(const MdnsServiceInfo& service);
 
-    /// 根据 service type 和 identity key 查找服务。
-    std::optional<MdnsEndpoint> FindByKey(
+    /// 当前始终返回空结果，不发起网络查询。
+    MdnsLookupResult FindByKey(
         const std::string& service_type,
         const std::string& identity_key);
 
-    /// 停止当前发布的服务。
+    /// 当前无服务需要停止，可重复调用。
     void Stop();
 
 private:
@@ -70,4 +78,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace mental1104::network
+}  // namespace network
+}  // namespace mental1104

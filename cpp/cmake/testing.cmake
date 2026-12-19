@@ -34,6 +34,14 @@ set_target_properties(test_callable_consumer PROPERTIES
 add_test(NAME test_callable_consumer COMMAND test_callable_consumer)
 set_tests_properties(test_callable_consumer PROPERTIES LABELS unit)
 
+# mDNS 查询结果类型随标准变化，消费端必须与库使用同一标准。
+add_executable(test_mdns_consumer "${TEST_DIR}/mdns_consumer.cc")
+target_link_libraries(test_mdns_consumer PRIVATE mental1104)
+set_target_properties(test_mdns_consumer PROPERTIES
+  CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
+add_test(NAME test_mdns_consumer COMMAND test_mdns_consumer)
+set_tests_properties(test_mdns_consumer PROPERTIES LABELS unit)
+
 # 函数缓存消费端不继承 GoogleTest 的更高标准要求。
 add_executable(test_cache_consumer "${TEST_DIR}/cache_consumer.cc")
 target_link_libraries(test_cache_consumer PRIVATE mental1104)
