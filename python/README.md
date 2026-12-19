@@ -96,6 +96,7 @@
 | 上下文与 ASGI | `request_ctx_from_headers`, `RequestCtxMiddlewareFactory`, `RequestCtxContextVarMiddlewareFactory`, `register_request_ctx_middleware`, `register_all_request_ctx_middlewares` | 函数 / 类 | `from mental1104 import ...` | 从 FastAPI/Starlette 请求填充请求上下文。 |
 | 并发 | `CoroutinePool`, `GatherStrategy`, `AsCompletedStrategy`, `FirstSuccessfulStrategy`, `ThreadExecutorCoroutinePool`, `ProcessExecutorCoroutinePool`, `TaskExecutionStrategy` | 类 | `from mental1104 import ...` | 用可配置结果策略运行 async callable 批次。 |
 | 并发 | `ThreadWorkerPool`, `ProcessWorkerPool`, `MPStartMethod`, `delay`, `async_delay` | 类 / 枚举 / 函数 | `from mental1104 import ...` | 运行同步 worker pool 和简单延迟。 |
+| 并发与限流 | `TokenBucket`, `AcquireCancelledError`, `rate_limited` | 类 / 异常 / 装饰器 | `from mental1104.concurrency.token_bucket import ...` | 限制单进程内同步调用的速率。 |
 | 并发与缓存协调 | `SingleFlightGroup`, `SingleFlightResult`, `RedisSingleFlight`, `RedisSingleFlightOptions`, `CacheLookup`, `RebuildTimeoutError` | 类 / dataclass / 异常 | `from mental1104.concurrency.singleflight import ...` | 合并进程内同 Key 请求，并以 Redis 锁协调多实例缓存重建。 |
 | 并发与韧性 | `CircuitBreaker`, `CircuitBreakerConfig`, `CircuitPermit`, `CircuitOpenError`, `CircuitBreakerSnapshot` | 枚举 / dataclass / 类 / 异常 | `from mental1104.concurrency.circuit_breaker import ...` | 基于失败率和慢调用率保护本地的下游接口调用。 |
 | SQL 数据库 | `DBKind`, `ClickHouseProfile`, `ConnParams`, `SASettings`, `conn_params_from_env` | 枚举 / 类 / 函数 | `from mental1104.db import ...` | 构建数据库连接参数。 |
@@ -515,6 +516,37 @@ True
 **备注：**
 
 - `ProcessExecutorCoroutinePool` 和 `ProcessWorkerPool` 需要可被 pickle 的 callable。
+
+### TokenBucket 阻塞限流
+
+`python/mental1104/concurrency/token_bucket.py` 提供线程安全的单进程令牌桶。
+`rate` 是每秒补充的令牌数，必须是有限正数，`capacity` 是正整数突发上限。
+初始桶满，每次成功获取消耗一个令牌。`release()` 仅用于统一接口，不归还令牌。
+
+```pycon
+>>> from threading import Event
+>>> from mental1104.concurrency.token_bucket import AcquireCancelledError, TokenBucket, rate_limited
+>>> bucket = TokenBucket(rate=2.5, capacity=2)
+>>> bucket.acquire()
+>>> bucket.release()
+>>> @rate_limited(bucket)
+... def read_item(key):
+...     return key.upper()
+...
+>>> read_item("photo")
+'PHOTO'
+>>> cancelled = Event()
+>>> cancelled.set()
+>>> try:
+...     bucket.acquire(cancelled)
+... except AcquireCancelledError:
+...     print("已取消")
+已取消
+```
+
+桶按单调时钟惰性补充，保留小数令牌。令牌不足时，每个线程独立等待后重新竞争，
+不保证先到先得。等待期间设置取消事件会中止获取，不消耗令牌。
+`rate_limited` 只包装同步函数，取消时不会执行被包装的函数。避免在事件循环中阻塞等待。
 
 ### Singleflight 与 Redis 缓存重建协调
 
