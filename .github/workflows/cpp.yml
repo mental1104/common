@@ -91,7 +91,9 @@ jobs:
 
       - name: Format C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
-        run: ./dev fmt-cpp
+        run: |
+          ./dev fmt-cpp
+          git diff --exit-code -- cpp/
 
       - name: Build C++
         id: build_cpp
@@ -103,6 +105,7 @@ jobs:
 
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -134,6 +137,7 @@ jobs:
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:
@@ -225,6 +229,7 @@ jobs:
 
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -256,6 +261,7 @@ jobs:
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:
@@ -345,6 +351,7 @@ jobs:
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:

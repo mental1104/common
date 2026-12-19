@@ -35,7 +35,6 @@ jobs:
           submodules: false
           fetch-depth: 0
       - name: Init submodules (sparse Boost)
-        continue-on-error: true
         run: |
           python3 - <<'PY'
           import sys
@@ -44,37 +43,32 @@ jobs:
           sys.exit(cpp_ops.git_submodules(base_env()) or 0)
           PY
       - name: Install Rust toolchain
-        continue-on-error: true
         run: |
           rustup toolchain install ${{ matrix.toolchain }} --profile minimal
           rustup default ${{ matrix.toolchain }}
       - name: Add rustfmt/clippy
         if: ${{ matrix.toolchain == 'stable' }}
-        continue-on-error: true
         run: rustup component add rustfmt clippy
       - name: Setup Rust
-        continue-on-error: true
         run: ./dev setup-rust
       - name: Format Rust
         if: ${{ matrix.toolchain == 'stable' }}
-        continue-on-error: true
-        run: ./dev fmt-rust
+        run: |
+          ./dev fmt-rust
+          git diff --exit-code -- rust/
       - name: Build Rust
-        continue-on-error: true
         run: ./dev build-rust
       - name: Coverage Rust
-        continue-on-error: true
         run: ./dev coverage-rust
       - name: Vet Rust
         if: ${{ matrix.toolchain == 'stable' }}
-        continue-on-error: true
         run: ./dev vet-rust
       - name: Guard Rust
         if: ${{ matrix.toolchain == 'stable' }}
-        continue-on-error: true
         run: ./dev guard-rust
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -82,6 +76,7 @@ jobs:
 
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -97,6 +92,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -107,6 +103,7 @@ jobs:
           cp -f cov.json "_cov/rust/${artifact_key}/cov.json" 2>/dev/null || true
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -149,7 +146,6 @@ jobs:
           submodules: false
           fetch-depth: 0
       - name: Init submodules (sparse Boost)
-        continue-on-error: true
         run: |
           python3 - <<'PY'
           import sys
@@ -158,22 +154,19 @@ jobs:
           sys.exit(cpp_ops.git_submodules(base_env()) or 0)
           PY
       - name: Install Rust toolchain
-        continue-on-error: true
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup component add rustfmt clippy
       - name: Setup Rust
-        continue-on-error: true
         run: ./dev setup-rust
       - name: Build Rust
-        continue-on-error: true
         run: ./dev build-rust
       - name: Coverage Rust
-        continue-on-error: true
         run: ./dev coverage-rust
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -181,6 +174,7 @@ jobs:
 
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -196,6 +190,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -205,6 +200,7 @@ jobs:
           cp -f cov.json "_cov/rust/${artifact_key}/cov.json" 2>/dev/null || true
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -248,25 +244,21 @@ jobs:
           submodules: false
           fetch-depth: 0
       - name: Init submodules (sparse Boost)
-        continue-on-error: true
         run: python -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"
       - name: Install Rust toolchain
-        continue-on-error: true
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup component add rustfmt clippy
       - name: Setup Rust
-        continue-on-error: true
         run: python -m devtool.cli setup-rust
       - name: Build Rust
-        continue-on-error: true
         run: python -m devtool.cli build-rust
       - name: Coverage Rust
-        continue-on-error: true
         run: python -m devtool.cli coverage-rust
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           $ErrorActionPreference = "Continue"
@@ -276,6 +268,7 @@ jobs:
 
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           python tools/ci/extract_coverage_rust.py --os windows --toolchain "stable" --xml rust/mental1104/coverage.xml --out cov.json
@@ -286,6 +279,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           $artifactKey = "windows-stable"
@@ -294,6 +288,7 @@ jobs:
           Copy-Item -Force cov.json "_cov/rust/$artifactKey/cov.json" -ErrorAction SilentlyContinue
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -309,6 +304,7 @@ jobs:
         run: python -m devtool.cli uninstall-rust
       - name: verify-uninstall-rust (expect failure)
         id: verify_uninstall_rust
+        # 反向验证，下一步检查 outcome 并在卸载后仍可用时失败。
         continue-on-error: true
         env:
           VERIFY_REQUIRE_INSTALL: "1"
