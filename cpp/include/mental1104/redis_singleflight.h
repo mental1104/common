@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <random>
@@ -65,6 +66,17 @@ struct RedisSingleFlightOptions {
   std::string lock_prefix;
 };
 
+/// 回源或缓存操作和释放锁同时失败时，保留两条异常供调用方诊断。
+class SingleFlightCleanupError : public std::runtime_error {
+public:
+  SingleFlightCleanupError(std::exception_ptr operation, std::exception_ptr unlock)
+      : std::runtime_error("singleflight: operation and unlock both failed"),
+        operation_error(operation), unlock_error(unlock) {}
+
+  const std::exception_ptr operation_error;
+  const std::exception_ptr unlock_error;
+};
+
 class SingleFlightLock {
 public:
   virtual ~SingleFlightLock() {}
@@ -82,7 +94,7 @@ public:
     return this->lock_.try_lock_or_throw(ttl);
   }
 
-  void unlock() override { this->lock_.unlock(); }
+  void unlock() override { this->lock_.unlock_or_throw(); }
 
 private:
   ::RedisLock lock_;
@@ -149,6 +161,8 @@ public:
     this->validate();
   }
 
+  /// 解锁失败会传播给本次合并的所有调用者。此时缓存可能已经写入，
+  /// 不应据此重复执行有副作用的回源操作。双重失败见 SingleFlightCleanupError。
   RedisSingleFlightResult<Value> get_or_load(const std::string &key,
                                               const Loader &loader) {
     if (key.empty()) {
@@ -182,22 +196,26 @@ private:
     bool stale;
   };
 
-  class UnlockGuard {
-  public:
-    explicit UnlockGuard(SingleFlightLock *lock) : lock_(lock) {}
-
-    ~UnlockGuard() {
-      if (this->lock_ != NULL) {
-        try {
-          this->lock_->unlock();
-        } catch (...) {
-        }
+  CoordinatedValue load_as_owner(const std::string &key, const Loader &loader,
+                                 SingleFlightLock &lock) {
+    try {
+      const CacheLookup<Value> cached = this->cache_get_(key);
+      if (cached.found()) {
+        return CoordinatedValue(cached.value(), false);
       }
+      Value value = loader();
+      this->cache_set_(key, value, this->options_.cache_ttl);
+      return CoordinatedValue(value, false);
+    } catch (...) {
+      const std::exception_ptr operation = std::current_exception();
+      try {
+        lock.unlock();
+      } catch (...) {
+        throw SingleFlightCleanupError(operation, std::current_exception());
+      }
+      throw;
     }
-
-  private:
-    SingleFlightLock *lock_;
-  };
+  }
 
   CoordinatedValue coordinate(const std::string &key, const Loader &loader) {
     CacheLookup<Value> cached = this->cache_get_(key);
@@ -212,16 +230,9 @@ private:
     }
 
     if (lock->try_lock(this->options_.lock_ttl)) {
-      UnlockGuard unlock_guard(lock.get());
-
-      cached = this->cache_get_(key);
-      if (cached.found()) {
-        return CoordinatedValue(cached.value(), false);
-      }
-
-      Value value = loader();
-      this->cache_set_(key, value, this->options_.cache_ttl);
-      return CoordinatedValue(value, false);
+      CoordinatedValue result = this->load_as_owner(key, loader, *lock);
+      lock->unlock();
+      return result;
     }
 
     const std::chrono::steady_clock::time_point deadline =

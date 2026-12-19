@@ -43,7 +43,17 @@ bool RedisLock::try_lock_impl(std::chrono::milliseconds expire) {
 
 /// 通过 Lua 校验持有者后删除锁键，未持锁时直接返回；失败只记录诊断。
 void RedisLock::unlock() {
+    try {
+        this->unlock_or_throw();
+    } catch (const Error &err) {
+        M1104_LOG_ERROR("unlock error: ", err.what());
+    }
+}
+
+/// 先清除本地标记，避免命令结果未确定时在析构阶段重复提交。
+void RedisLock::unlock_or_throw() {
     if (!this->locked_) return;
+    this->locked_ = false;
     // Lua脚本：判断当前键的值是否和value_一致，如果一致则删除该键；用 Lua
     // 是为了在 Redis 侧原子地完成校验+删除，避免先读后删的竞态
     static const std::string lua_script = R"(
@@ -53,21 +63,16 @@ void RedisLock::unlock() {
                 return 0
             end
         )";
-    try {
-        // eval 参数说明：
-        //   KEYS 从 {key_} 传入，对应 Lua 中 KEYS[1]（Lua 数组 1 起始）。
-        //   ARGV 从 {value_} 传入，对应 Lua 中 ARGV[1]（同样 1 起始）。
-        //   key_/value_ 都是 std::string，sw::redis++ 会按完整字符串传给
-        //   Redis（KEYS[1] 是整个字符串，不是第一个字符）。
-        auto result = this->redis_->eval<long long>(
-            lua_script, {this->key_}, {this->value_});
-        if (result == 0) {
-            M1104_LOG_WARNING("unlock: lock not held or value mismatch");
-        }
-    } catch (const Error &err) {
-        M1104_LOG_ERROR("unlock error: ", err.what());
+    // eval 参数说明：
+    //   KEYS 从 {key_} 传入，对应 Lua 中 KEYS[1]（Lua 数组 1 起始）。
+    //   ARGV 从 {value_} 传入，对应 Lua 中 ARGV[1]（同样 1 起始）。
+    //   key_/value_ 都是 std::string，sw::redis++ 会按完整字符串传给
+    //   Redis（KEYS[1] 是整个字符串，不是第一个字符）。
+    auto result = this->redis_->eval<long long>(
+        lua_script, {this->key_}, {this->value_});
+    if (result == 0) {
+        M1104_LOG_WARNING("unlock: lock not held or value mismatch");
     }
-    this->locked_ = false;
 }
 
 /// 尽力释放持有的锁，不让异常离开析构函数。
