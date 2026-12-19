@@ -88,6 +88,9 @@ private:
     /// @throws sw::redis::Error Redis 命令失败，交由调用方执行故障策略。
     bool try_lock_or_throw(std::chrono::milliseconds expire);
 
+    /// 校验持有者并释放一次。SingleFlight 需要将 Redis 命令错误传给等待者。
+    void unlock_or_throw();
+
     /// 使用 SET NX PX 获取锁，成功时记录本地持有状态。
     /// @param expire 锁租期，单位为毫秒。
     /// @return 获取成功为 true；竞争失败或 Redis 错误为 false。

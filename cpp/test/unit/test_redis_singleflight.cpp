@@ -15,6 +15,7 @@ struct FakeLockState {
   FakeLockState() : acquired(false), try_calls(0), unlock_calls(0) {}
 
   bool acquired;
+  bool fail_unlock = false;
   std::atomic<int> try_calls;
   std::atomic<int> unlock_calls;
 };
@@ -29,7 +30,12 @@ public:
     return this->state_->acquired;
   }
 
-  void unlock() override { ++this->state_->unlock_calls; }
+  void unlock() override {
+    ++this->state_->unlock_calls;
+    if (this->state_->fail_unlock) {
+      throw std::runtime_error("unlock failed");
+    }
+  }
 
 private:
   std::shared_ptr<FakeLockState> state_;
@@ -54,6 +60,7 @@ TEST(RedisSingleFlightTest, ReturnsInitialCacheHitWithoutLockOrLoader) {
   bool loader_called = false;
   bool cache_set_called = false;
 
+  // 命中共享缓存时直接返回，不抢锁、不回源，也不重复写缓存。
   mental1104::RedisSingleFlight<std::string> singleflight(
       [](const std::string &) {
         return mental1104::CacheLookup<std::string>::hit("cached");
@@ -238,4 +245,54 @@ TEST(RedisSingleFlightTest, ValidatesOptions) {
           make_lock_factory(state),
           mental1104::RedisSingleFlight<std::string>::CacheGet(), options),
       std::invalid_argument);
+}
+
+TEST(RedisSingleFlightTest, ReportsUnlockFailureAfterCacheHitOrRebuild) {
+  auto state = std::make_shared<FakeLockState>();
+  state->acquired = true;
+  state->fail_unlock = true;
+  int reads = 0;
+  int writes = 0;
+  mental1104::RedisSingleFlight<std::string> flight(
+      [&](const std::string &) {
+        return ++reads == 3 ? mental1104::CacheLookup<std::string>::hit("cached")
+                            : mental1104::CacheLookup<std::string>::miss();
+      },
+      [&](const std::string &, const std::string &,
+          std::chrono::milliseconds) { ++writes; },
+      make_lock_factory(state));
+
+  auto load = [] { return std::string("new"); };
+  EXPECT_THROW(flight.get_or_load("key", load), std::runtime_error);
+  EXPECT_EQ(writes, 0);
+  EXPECT_THROW(flight.get_or_load("key", load), std::runtime_error);
+  EXPECT_EQ(writes, 1);
+  EXPECT_EQ(state->unlock_calls.load(), 2);
+
+  state->fail_unlock = false;
+  EXPECT_EQ(flight.get_or_load("key", load).value, "new");
+  EXPECT_EQ(state->unlock_calls.load(), 3);
+}
+
+TEST(RedisSingleFlightTest, PreservesWriteAndUnlockErrorsTogether) {
+  auto state = std::make_shared<FakeLockState>();
+  state->acquired = true;
+  state->fail_unlock = true;
+  mental1104::RedisSingleFlight<std::string> flight(
+      [](const std::string &) {
+        return mental1104::CacheLookup<std::string>::miss();
+      },
+      [](const std::string &, const std::string &, std::chrono::milliseconds) {
+        throw std::logic_error("write failed");
+      },
+      make_lock_factory(state));
+
+  try {
+    flight.get_or_load("key", [] { return std::string("new"); });
+    FAIL() << "expected both errors";
+  } catch (const mental1104::SingleFlightCleanupError &error) {
+    EXPECT_THROW(std::rethrow_exception(error.operation_error), std::logic_error);
+    EXPECT_THROW(std::rethrow_exception(error.unlock_error), std::runtime_error);
+  }
+  EXPECT_EQ(state->unlock_calls.load(), 1);
 }
