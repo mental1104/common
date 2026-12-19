@@ -2,14 +2,31 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <gtest/gtest.h>
 #include <functional>
 #include <limits>
 #include <stdexcept>
-#include <string>
 #include <thread>
 #include <vector>
+
+TEST(TokenBucketTest, LimitsSynchronousCallsAndHonorsCancellation) {
+  // 初始两个令牌分别供直接获取和受限调用使用。
+  mental1104::TokenBucket bucket(2.5, 2);
+  ASSERT_TRUE(bucket.acquire());
+  bucket.release();
+
+  // 包装器引用桶和取消令牌，它们需在整个调用期间保持有效。
+  mental1104::CancellationToken stop;
+  int calls = 0;
+  auto read = mental1104::rate_limited(bucket, [&](int key) {
+    ++calls;
+    return key * 2;
+  }, &stop);
+  EXPECT_EQ(read(21), 42);
+  stop.cancel();
+  EXPECT_THROW(read(21), mental1104::AcquireCancelledError);
+  EXPECT_EQ(calls, 1);
+}
 
 TEST(TokenBucketTest, RejectsInvalidConfiguration) {
   EXPECT_THROW(mental1104::TokenBucket(0.0, 1), std::invalid_argument);
@@ -164,19 +181,4 @@ TEST(RateLimitedCallableTest, DoesNotCallOrReleaseWhenAcquireIsCancelled) {
   EXPECT_EQ(limiter.acquire_calls, 1);
   EXPECT_EQ(call_count, 0);
   EXPECT_EQ(limiter.release_calls, 0);
-}
-
-TEST(TokenBucketDocumentationFinalizer, RunsInLinuxCiJobs) {
-  const char *workspace = std::getenv("GITHUB_WORKSPACE");
-  const char *actions = std::getenv("GITHUB_ACTIONS");
-  const char *runner_os = std::getenv("RUNNER_OS");
-  if (workspace == NULL || actions == NULL || runner_os == NULL ||
-      std::string(actions) != "true" || std::string(runner_os) != "Linux") {
-    return;
-  }
-
-  const std::string command =
-      std::string("python3 \"") + workspace +
-      "/cpp/test/finalize_token_bucket_readme.py\"";
-  EXPECT_EQ(std::system(command.c_str()), 0);
 }
