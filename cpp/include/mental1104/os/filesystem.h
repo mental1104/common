@@ -24,17 +24,11 @@ struct FileIdentity {
 /// 值语义目录项快照；身份不向外暴露，缺失或不支持的项不会被判断为同一文件。
 class FileSnapshot {
 public:
-    /// 缺失路径不携带可读取的身份，也不代表一次失败的系统调用。
     FileSnapshot() noexcept : kind_(EntryKind::Missing), identity_{} {}
-    /// 保存 kind 及 identity 的副本；仅由平台查询边界构造实际存在的项。
     FileSnapshot(EntryKind kind, FileIdentity identity) noexcept
         : kind_(kind), identity_(identity) {}
-    /// 返回本次查询的目录项类型；Missing 表示不存在。
     EntryKind kind() const noexcept { return this->kind_; }
-    /// 返回目录项是否存在，不访问文件系统。
     bool exists() const noexcept { return this->kind_ != EntryKind::Missing; }
-    /// 比较 other 的实体身份；任一项缺失或不支持时均返回
-    /// false，不比较文件内容。
     bool same_file_as(const FileSnapshot& other) const noexcept {
         return this->exists() && other.exists() &&
                this->kind_ != EntryKind::Unsupported &&

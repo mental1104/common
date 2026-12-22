@@ -5,10 +5,6 @@
 
 namespace mental1104 {
 
-/// 执行 printf 的长度计算和缓冲区写入，避免在每个模板实例中重复运行时实现。
-/// @param format NUL 结尾的格式串，本次调用期间有效。
-/// @param ... 按 C 可变参数规则提升、且与格式串匹配的参数。
-/// @return 独立结果；长度计算失败或结果为空时返回空串。
 std::string detail::format_printf_message(const char *format, ...) {
     va_list arguments;
     va_start(arguments, format);
@@ -19,16 +15,13 @@ std::string detail::format_printf_message(const char *format, ...) {
     // 两轮分别开始、结束参数遍历；字符串分配异常时没有活动 va_list 需要回收。
     std::string buffer(static_cast<std::size_t>(size), '\0');
     va_start(arguments, format);
-    // C++11/14 的 data() 返回 const char*，非空首元素提供可写的连续存储。
+    // data() 提供可写的连续存储，末尾另有终止符空间。
     std::vsnprintf(
-        &buffer[0], static_cast<std::size_t>(size) + 1, format, arguments);
+        buffer.data(), static_cast<std::size_t>(size) + 1, format, arguments);
     va_end(arguments);
     return buffer;
 }
 
-/// 返回日志等级的静态名称。
-/// @param lvl 日志等级。
-/// @return 无需释放的静态字符串，未知等级为 UNKNOWN。
 const char *detail::level_name(LogLevel lvl) {
   switch (lvl) {
   case LogLevel::Debug:
@@ -43,9 +36,6 @@ const char *detail::level_name(LogLevel lvl) {
   return "UNKNOWN";
 }
 
-/// 解析不区分大小写的日志等级名称。
-/// @param text 只读等级文本，不保存视图。
-/// @return 解析结果；未知名称返回 Info。
 LogLevel detail::level_from_string(string_view text) {
   // 统一转换等级文本，沿用公共字符串接口的 C locale 语义。
   std::string tmp = mental1104::to_lower(text);
@@ -61,14 +51,10 @@ LogLevel detail::level_from_string(string_view text) {
   return LogLevel::Info;
 }
 
-/// 读取构建日志库时指定的默认日志等级。
-/// @return 编译配置对应的等级。
 LogLevel detail::default_level() {
   return level_from_string(M1104_LOG_DEFAULT_LEVEL);
 }
 
-/// 读取 MENTAL1104_LOG_LEVEL，缺失或为空时使用库的默认等级。
-/// @return 初始日志等级。
 LogLevel detail::env_level() {
   // getenv 可能返回 nullptr；这里先判 env 非空，再判首字符非 '\0'
   // 才解引用，避免用户担心的空指针解引用。
@@ -92,8 +78,6 @@ LogLevel detail::env_level() {
   return default_level();
 }
 
-/// 取得由日志库统一初始化的原子等级，并同步可选 spdlog 后端。
-/// @return 库持有的等级引用，调用方不负责释放。
 std::atomic<LogLevel> &detail::global_level() {
   static std::atomic<LogLevel> lvl{env_level()};
 #if M1104_HAS_SPDLOG
@@ -116,9 +100,6 @@ std::atomic<LogLevel> &detail::global_level() {
 
 #if M1104_HAS_SPDLOG
 
-/// 将公共日志等级映射到编译时选定的 spdlog 后端。
-/// @param lvl 公共等级。
-/// @return 对应 spdlog 等级。
 spdlog::level::level_enum detail::to_spd_level(LogLevel lvl) {
   // 适配层：将内部 LogLevel 映射到 spdlog::level
   // 枚举，集中封装避免在调用处直接写 spdlog 命名空间。
@@ -137,15 +118,11 @@ spdlog::level::level_enum detail::to_spd_level(LogLevel lvl) {
 
 #endif
 
-/// 读取日志库当前等级。
-/// @return 当前过滤阈值。
 LogLevel get_log_level() {
   // 读取当前全局日志等级（relaxed 原子读取）。
   return detail::global_level().load(std::memory_order_relaxed);
 }
 
-/// 更新日志库等级并同步可选后端。
-/// @param lvl 新的过滤阈值。
 void set_log_level(LogLevel lvl) {
   // 更新全局等级；若启用 spdlog 同步其全局 level。
   detail::global_level().store(lvl, std::memory_order_relaxed);
@@ -154,9 +131,6 @@ void set_log_level(LogLevel lvl) {
 #endif
 }
 
-/// 输出已经完成类型适配和格式化的消息，不再次过滤等级。
-/// @param level 消息等级；Error 的回退输出使用 stderr，其余使用 stdout。
-/// @param message 当前调用期间有效的只读消息，不保存引用。
 void detail::write_log_message(LogLevel level, const std::string &message) {
 #if M1104_HAS_SPDLOG
   spdlog::log(detail::to_spd_level(level), message);

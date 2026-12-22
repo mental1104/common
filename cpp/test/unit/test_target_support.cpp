@@ -7,15 +7,10 @@
 #include "mental1104/std/environment/architecture_support.h"
 #include "mental1104/std/environment/platform_support.h"
 
-/// 读取独立 C 编译单元的平台位掩码；无需参数或资源释放。
-/// @return Windows/Linux/Apple/macOS 分别占第 0/1/2/3 位。
 COMMON_EXTERN_C int m1104_meta_platform_from_c(void);
 
-/// 读取独立 C 编译单元的架构位掩码；无需参数或资源释放。
-/// @return ARM64/X86_64 分别占第 0/1 位。
 COMMON_EXTERN_C int m1104_meta_architecture_from_c(void);
 
-/// 最小完整用法：按编译目标选择平台和架构名称，并核对实际目标。
 TEST(TargetSupportTest, SelectTargetWithPublicMacros) {
     // 使用平台标记选择目标专用逻辑；未知平台显式保留 unknown。
 #if M1104_OS_WINDOWS
@@ -47,7 +42,6 @@ TEST(TargetSupportTest, SelectTargetWithPublicMacros) {
         architecture);
 }
 
-/// C 与 C++ 独立包含相同公开头时必须得到一致且合法的标记。
 TEST(TargetSupportTest, CAndCppAgreeOnTarget) {
     EXPECT_EQ(m1104_meta_platform_from_c(),
         M1104_OS_WINDOWS | (M1104_OS_LINUX << 1) | (M1104_OS_APPLE << 2) |

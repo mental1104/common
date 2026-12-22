@@ -4,7 +4,6 @@
 
 #include "mental1104/std/environment/compiler_support.h"
 
-/// 最小完整用法：用版本宏选择编译分支，再在普通表达式中读取同一标记。
 TEST(CompilerSupportTest, SelectLanguageBranch) {
     // 条件编译结果必须与普通表达式一致；此过程无需运行时资源。
 #if M1104_HAS_CXX20
@@ -16,7 +15,6 @@ TEST(CompilerSupportTest, SelectLanguageBranch) {
     EXPECT_EQ(selected, M1104_HAS_CXX20);
 }
 
-/// 公开标记保持 int 类型的 0/1，并可安全嵌入调用方的算术表达式。
 TEST(CompilerSupportTest, PreserveIntegerTypeAndOperatorPrecedence) {
     static_assert(std::is_same<decltype(M1104_HAS_CXX11), int>::value &&
                       std::is_same<decltype(M1104_HAS_CXX14), int>::value &&

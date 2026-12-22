@@ -16,10 +16,6 @@ struct StreamProbe {
     int &writes;
 };
 
-/// 记录一次格式化并写入固定消息，供等级过滤检查使用。
-/// @param out 接收固定消息的流。
-/// @param probe 借用调用方计数器，本次输出使其加一。
-/// @return 传入流的引用，不取得所有权。
 std::ostream &operator<<(std::ostream &out, const StreamProbe &probe) {
     ++probe.writes;
     return out << "consumer-message";
@@ -27,24 +23,15 @@ std::ostream &operator<<(std::ostream &out, const StreamProbe &probe) {
 
 /// 只允许以右值形式进行输出，验证参数拼接不丢失值类别。
 struct RvalueMessage {
-    /// 创建无资源的测试消息。
     RvalueMessage() = default;
     RvalueMessage(const RvalueMessage &) = delete;
     RvalueMessage &operator=(const RvalueMessage &) = delete;
 };
 
-/// 输出临时消息；不需要复制或延长其生命周期。
-/// @param out 接收固定消息的流。
-/// @param message 本次调用期间有效的右值消息。
-/// @return 传入流的引用，不取得所有权。
 std::ostream &operator<<(std::ostream &out, RvalueMessage && /*message*/) {
     return out << "rvalue";
 }
 
-/// 报告某项可观察契约是否满足，不依赖可能被 NDEBUG 移除的 assert。
-/// @param matches 契约是否满足。
-/// @param contract 静态 ASCII 契约名称，不保存。
-/// @return 满足时为 true，否则写入诊断并返回 false。
 bool check(bool matches, const char *contract) {
     if (!matches) std::cerr << "contract failed: " << contract << '\n';
     return matches;
@@ -52,8 +39,6 @@ bool check(bool matches, const char *contract) {
 
 }  // namespace
 
-/// 验证公开日志生命周期以及各标准下的容器和消息格式化。
-/// @return 所有契约满足时为 0，否则为 1；不保留日志等级修改。
 int main() {
     // 最短完整流程：设置等级、输出消息、读取可观察结果、恢复原等级。
     const auto previous = mental1104::get_log_level();
@@ -89,7 +74,7 @@ int main() {
 
     const auto info = mental1104::log_detail::format_container(forward);
     if (!check(
-            (info.find("(size: 2)") != std::string::npos) == !M1104_HAS_CXX17,
+            info.find("(size: ") == std::string::npos,
             "unsized metadata compatibility"))
         return 1;
     if (!check((info.find("[File: ") != std::string::npos) ==
@@ -101,13 +86,9 @@ int main() {
         {"outer", entries}};
     const auto nested_text =
         mental1104::log_detail::format_container(nested, false);
-    // C++17 起嵌套 map 也排序；旧标准保留被嵌套容器的迭代顺序。
-    const std::string first_key =
-        M1104_HAS_CXX17 ? "a" : entries.begin()->first;
-    const auto first_position =
-        nested_text.find("        \"" + first_key + "\"");
-    const auto next_position =
-        nested_text.find("        \"", first_position + 1);
+    // 嵌套 map 也按键排序。
+    const auto first_position = nested_text.find("        \"a\"");
+    const auto next_position = nested_text.find("        \"b\"");
     if (!check(first_position != std::string::npos &&
                    next_position != std::string::npos &&
                    first_position < next_position,

@@ -3,7 +3,6 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-// 测试 ECalculator 类
 TEST(ECalculatorTest, Calculate) {
   int precision = 20; // 设置精度为20位
   ECalculator e_calculator(precision);
@@ -25,7 +24,6 @@ TEST(ECalculatorTest, GetDecimalSubstring) {
   ASSERT_EQ(decimal_substr, "718281"); // 期望结果为 "718281"
 }
 
-// 测试 FixedPointCalculator 类
 TEST(FixedPointCalculatorTest, Calculate) {
   int precision = 200; // 设置精度为20位
   FixedPointCalculator fp_calculator(precision);
@@ -48,7 +46,6 @@ TEST(FixedPointCalculatorTest, GetDecimalSubstring) {
   ASSERT_EQ(decimal_substr, "7390851332"); // 期望结果
 }
 
-// 测试 PiCalculator 类
 TEST(PiCalculatorTest, Calculate) {
   int precision = 20; // 设置精度为20位
   PiCalculator pi_calculator(precision);

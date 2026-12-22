@@ -24,18 +24,12 @@ struct PrivateKey {
 
 /// 对消费端私有键进行哈希，不依赖库内注册或显式实例化。
 struct PrivateHash {
-    /// 计算键哈希。
-    /// @param key 只读键，不保存引用。
-    /// @return 键的哈希值。
     std::size_t operator()(const PrivateKey &key) const {
         return std::hash<int>{}(key.value);
     }
 };
 
 #if M1104_HAS_CXX20
-/// 在消费端编译协程体，由已编译 Task 实现恢复和销毁帧。
-/// @param steps 借用的计数器，必须在任务完成前保持存活。
-/// @return 独占协程帧的任务。
 mental1104::Task consumer_task(int &steps) {
     ++steps;
     co_await std::suspend_always{};
@@ -45,8 +39,6 @@ mental1104::Task consumer_task(int &steps) {
 
 }  // namespace
 
-/// 组合调用方私有类型和库中的固定签名实现，检验真实的分离编译边界。
-/// @return 不含模板内部对象的可观察结果。
 Observation observe_consumer() {
     auto cache = mental1104::make_lru_cache(
         2, [](int value) { return value + 1; });
@@ -101,13 +93,10 @@ Observation observe_consumer() {
         M1104_HAS_STRING_VIEW != 0};
 }
 
-/// 读取已编译日志核心持有的等级，验证跨翻译单元状态。
-/// @return 当前日志等级。
 mental1104::LogLevel consumer_log_level() {
     return mental1104::get_log_level();
 }
 
-/// 提交固定文本的 Info 日志，输出由库中的等级与后端控制。
 void write_consumer_log() {
     mental1104::log.info("linked-message");
 }

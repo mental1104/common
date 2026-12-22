@@ -16,8 +16,6 @@
 using namespace mental1104;
 
 namespace {
-/// 只为实际编入库的后端运行同一套公共行为场景。
-/// @return 当前配置启用的后端列表。
 std::vector<JsonParser> enabled_backends() {
     std::vector<JsonParser> result;
 #if M1104_HAS_JSON_CJSON
@@ -35,14 +33,9 @@ std::vector<JsonParser> enabled_backends() {
 /// 按后端枚举参数化同一组黑盒场景，失败必须反映统一接口的可观察行为。
 class JsonAccess : public testing::TestWithParam<JsonParser> {
 protected:
-    /// 用当前参数选择后端，不让场景依赖原生 JSON 类型。
-    /// @param text 只读输入，不保存其引用。
-    /// @return 独占解析结果。
     ParseResult parse(const std::string &text) const {
         return load_json(text.data(), text.size(), GetParam());
     }
-    /// 建立当前后端的独立解析器，用于验证重复调用和解析器先行销毁。
-    /// @return 独占解析器；非内置枚举为空，不回退到其他后端。
     std::unique_ptr<IJsonParser> make_parser() const {
         switch (GetParam()) {
             case JsonParser::CJSON:
@@ -58,7 +51,6 @@ protected:
     }
 };
 
-/// 最小完整用法：加载对象、从根访问数组、读取元素，再直接序列化加载结果。
 TEST_P(JsonAccess, LoadAccessAndDumpExample) {
     // 显式后端覆盖默认的 cJSON，让同一用法验证各个已启用实现。
     const auto loaded =
@@ -79,7 +71,6 @@ TEST_P(JsonAccess, LoadAccessAndDumpExample) {
     EXPECT_EQ(dumped.text, R"({"items":[{"id":1},{"id":2}]})");
 }
 
-/// 省略后端时，所有输入重载都固定选择 cJSON；未构建 cJSON 时明确失败。
 TEST(JsonConfiguration, DefaultParserIsCJson) {
     const std::string text = R"({"value":42})";
     const auto from_view = load_json(string_view(text));
@@ -107,7 +98,6 @@ TEST(JsonConfiguration, DefaultParserIsCJson) {
     EXPECT_FALSE(load_json(nullptr));
 }
 
-/// 已有成员、数组、嵌套读取及默认值入口保持可用。
 TEST_P(JsonAccess, ExistingAccessAndTypedPaths) {
     auto parsed = this->parse(R"({"name":"Espeon","age":25,"active":true,
         "hobbies":["cpp","rust"],"address":{"city":"Shenzhen","zip":518000},
@@ -131,7 +121,6 @@ TEST_P(JsonAccess, ExistingAccessAndTypedPaths) {
     EXPECT_EQ(settings->uuid, "test-id");
 }
 
-/// 加载结果直接暴露根视图；数组范围遍历保留顺序、嵌套值和严格类型读取。
 TEST_P(JsonAccess, LoadedRootSupportsArrayTraversal) {
     auto loaded = this->parse(R"([1,false,null,{"value":"nested"},[2,3]])");
     ASSERT_TRUE(loaded) << loaded.error;
@@ -177,7 +166,6 @@ TEST_P(JsonAccess, LoadedRootSupportsArrayTraversal) {
     EXPECT_EQ(restored.get().size(), 5u);
 }
 
-/// 空数组和非数组根产生空遍历范围；失败结果始终提供 Missing 根。
 TEST_P(JsonAccess, EmptyAndNonArrayRootsHaveEmptyTraversal) {
     const std::vector<std::string> inputs{
         "[]", "{}", "42", "null", "false", "\"text\""};
@@ -200,7 +188,6 @@ TEST_P(JsonAccess, EmptyAndNonArrayRootsHaveEmptyTraversal) {
     EXPECT_FALSE(dump_json(failed));
 }
 
-/// false、0、空字符串不应与失败混淆；null 是实际存在的节点。
 TEST_P(JsonAccess, MissingNullAndFalseValuesAreDistinct) {
     auto parsed = this->parse(R"({"no":false,"zero":0,"empty":"","nil":null})");
     ASSERT_TRUE(parsed);
@@ -223,7 +210,6 @@ TEST_P(JsonAccess, MissingNullAndFalseValuesAreDistinct) {
     EXPECT_FALSE(JsonValueView{}.get_optional<int>());
 }
 
-/// 类型检查在适配层完成，不暴露后端断言、异常或隐式转换。
 TEST_P(JsonAccess, WrongTypesAndIndicesFailWithoutConversion) {
     auto parsed = this->parse(R"({"number":1,"text":"1","array":[true]})");
     ASSERT_TRUE(parsed);
@@ -243,7 +229,6 @@ TEST_P(JsonAccess, WrongTypesAndIndicesFailWithoutConversion) {
     EXPECT_EQ(root.get("text").as_i64(99), 99);
 }
 
-/// 严格整数读取拒绝小数、符号错误、收窄和浮点边界溢出。
 TEST_P(JsonAccess, NumericConversionsCheckBounds) {
     auto parsed = this->parse(R"({"fraction":1.5,"whole":3.0,"negative":-1,
         "small":127,"large":128,"unsigned":255,"overflow":256,
@@ -269,7 +254,6 @@ TEST_P(JsonAccess, NumericConversionsCheckBounds) {
         (std::numeric_limits<long long>::min)());
 }
 
-/// 文档移动保留原生节点地址，解析器和输入均不参与结果生命周期。
 TEST_P(JsonAccess, DocumentsAndViewsHaveIndependentLifetimes) {
     ParseResult parsed;
     {
@@ -300,7 +284,6 @@ TEST_P(JsonAccess, DocumentsAndViewsHaveIndependentLifetimes) {
     EXPECT_EQ(copy.value_or(""), "owned");
 }
 
-/// 同一解析器可连续产生多个独立文档，根可以是任意 JSON 类型。
 TEST_P(JsonAccess, RepeatedParsingAndScalarRoots) {
     const auto parser = this->make_parser();
     ASSERT_TRUE(parser);
@@ -318,7 +301,6 @@ TEST_P(JsonAccess, RepeatedParsingAndScalarRoots) {
     EXPECT_EQ(first.get().get_optional<int>({}).value_or(0), 42);
 }
 
-/// 显式长度输入不要求结束符，错误也不能越界读取输入。
 TEST_P(JsonAccess, BoundedBuffersAndErrorOffsets) {
     const char valid[] = {'{', '"', 'x', '"', ':', '1', '}'};
     auto parsed = load_json(valid, sizeof(valid), GetParam());
@@ -339,7 +321,6 @@ TEST_P(JsonAccess, BoundedBuffersAndErrorOffsets) {
     EXPECT_TRUE(this->parse("{} \t\r\n"));
 }
 
-/// 成员查找区分大小写和完整字节长度，长键、空键均可读取。
 TEST_P(JsonAccess, KeysUseCaseAndLength) {
     const std::string key(100, 'k');
     auto parsed = this->parse("{\"\":1,\"Name\":2,\"" + key + "\":3}");
@@ -354,7 +335,6 @@ TEST_P(JsonAccess, KeysUseCaseAndLength) {
     EXPECT_FALSE(root.has(string_view(embedded.data(), embedded.size())));
 }
 
-/// 各个后端均能输出完整的紧凑 JSON，且序列化不修改原文档或视图。
 TEST_P(JsonAccess, DumpRoundTripsNestedValuesAcrossEnabledBackends) {
     auto parsed = this->parse(
         R"({"message":"quote: \" slash: \\ line: \n tab: \t",)"
@@ -387,7 +367,6 @@ TEST_P(JsonAccess, DumpRoundTripsNestedValuesAcrossEnabledBackends) {
     }
 }
 
-/// null、布尔、数字、字符串及空容器都可作为合法序列化根节点。
 TEST_P(JsonAccess, DumpSupportsEveryRootType) {
     const std::vector<std::string> inputs{"null", "false", "true", "0", "42",
         "-7", "3.25", "\"\"", "\"a\\nb\"", "[]", "{}"};
@@ -403,7 +382,6 @@ TEST_P(JsonAccess, DumpSupportsEveryRootType) {
     }
 }
 
-/// 输出文本不借用源文档；移动源失效与合法的 null 文档保持区分。
 TEST_P(JsonAccess, DumpOwnsItsTextAndRejectsMovedFromDocument) {
     DumpResult dumped;
     {
@@ -430,53 +408,21 @@ GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(JsonAccess);
 /// 各个匿名节点参数仅表达借用契约，在本替身中故意不解引用；它不支持对象或数组访问。
 class ConstantDocument : public IJsonDocument {
 private:
-    /// @return 以当前文档地址作为唯一的标量句柄。
     Node do_root() const noexcept override { return this; }
-    /// 标量后端始终提供数值类型。
-    /// @param node 当前文档的借用句柄。
-    /// @return Number。
     JsonType do_type(Node) const noexcept override { return JsonType::Number; }
-    /// 标量没有对象成员。
-    /// @param node 当前文档的借用句柄。
-    /// @param key 未使用的只读键。
-    /// @return nullptr。
     Node do_get(Node, const string_view &) const override { return nullptr; }
-    /// 标量没有数组长度。
-    /// @param node 当前文档的借用句柄。
-    /// @return 0。
     std::size_t do_size(Node) const noexcept override { return 0; }
-    /// 标量没有数组元素。
-    /// @param node 当前文档的借用句柄。
-    /// @param index 未使用的索引。
-    /// @return nullptr。
     Node do_at(Node, std::size_t) const noexcept override { return nullptr; }
-    /// 标量不转换为字符串。
-    /// @param node 当前文档的借用句柄。
-    /// @return 空结果。
     JsonOptional<string_view> do_string(Node) const override { return {}; }
-    /// 标量不转换为布尔。
-    /// @param node 当前文档的借用句柄。
-    /// @return 空结果。
     JsonOptional<bool> do_bool(Node) const override { return {}; }
-    /// 提供固定有符号整数。
-    /// @param node 当前文档的借用句柄。
-    /// @return 42。
     JsonOptional<long long> do_i64(Node) const override { return 42; }
-    /// 提供固定无符号整数。
-    /// @param node 当前文档的借用句柄。
-    /// @return 42。
     JsonOptional<unsigned long long> do_u64(Node) const override { return 42; }
-    /// 提供固定浮点值。
-    /// @param node 当前文档的借用句柄。
-    /// @return 42.0。
     JsonOptional<double> do_f64(Node) const override { return 42.0; }
 };
 
 /// 调用方只需覆写编解码钩子，即可为自有文档接入序列化。
 class SerializableConstantDocument final : public ConstantDocument {
 private:
-    /// 输出此后端的固定数值，不依赖内置后端枚举或注册表。
-    /// @return 独立文本 42。
     DumpResult do_dump() const override {
         DumpResult result;
         result.text = "42";
@@ -488,17 +434,10 @@ private:
 /// 最小应用侧解析器，记录钩子调用以验证第三方扩展也经过公共校验。
 class ConstantParser final : public IJsonParser {
 public:
-    /// 查询实际进入后端钩子的次数，不把被公共校验拒绝的调用计入其中。
-    /// @return 当前实例完成的后端钩子调用次数。
     std::size_t parse_calls() const noexcept { return this->parse_calls_; }
-    /// 读取最后一次进入钩子的完整输入副本，不借用调用方缓冲。
-    /// @return 当前实例持有的只读文本，尚未进入钩子时为空。
     const std::string &last_input() const noexcept { return this->last_input_; }
 
 private:
-    /// 创建固定文档，不解释输入内容。
-    /// @param text 已通过公共校验的只读输入，复制保存以验证原样转发。
-    /// @return 独占的自定义文档。
     ParseResult do_parse(const string_view &text) const override {
         ++this->parse_calls_;
         this->last_input_.assign(text.data(), text.size());
@@ -514,15 +453,11 @@ private:
 /// 模拟调用方解析器抛异常，检查统一入口仍保留原有异常传播契约。
 class ThrowingParser final : public IJsonParser {
 private:
-    /// 在输入通过公共校验后抛出后端异常。
-    /// @param text 在本测试替身中忽略的已校验输入。
-    /// @return 不返回结果，始终抛出 std::runtime_error。
     ParseResult do_parse(const string_view &) const override {
         throw std::runtime_error("custom backend failure");
     }
 };
 
-/// 基类分派、文档所有权和模板读取对应用自有后端同样有效。
 TEST(JsonExtension, ApplicationBackendNeedsNoRegistry) {
     const std::unique_ptr<IJsonParser> parser(new ConstantParser);
     auto parsed = parser->parse(string_view("ignored"));
@@ -532,7 +467,6 @@ TEST(JsonExtension, ApplicationBackendNeedsNoRegistry) {
     EXPECT_FALSE(load_json(string_view("42"), JsonParser::Custom));
 }
 
-/// 空输入和所有位置的原始 NUL 都由公共入口拒绝，不能进入自定义后端。
 TEST(JsonExtension, InputValidationPrecedesBackendDispatch) {
     const ConstantParser parser;
     const IJsonParser &base = parser;
@@ -564,7 +498,6 @@ TEST(JsonExtension, InputValidationPrecedesBackendDispatch) {
     EXPECT_EQ(parser.last_input(), std::string(buffer, sizeof(buffer)));
 }
 
-/// 公共校验不通过时不执行后端，通过后不吞掉或重新包装后端异常。
 TEST(JsonExtension, BackendExceptionsPropagateAfterValidation) {
     const ThrowingParser parser;
     const auto invalid = parser.parse(string_view{});
@@ -572,7 +505,6 @@ TEST(JsonExtension, BackendExceptionsPropagateAfterValidation) {
     EXPECT_THROW(parser.parse(string_view("{}")), std::runtime_error);
 }
 
-/// 经直接解析器和加载入口调用时，所有内置后端提供相同的公共输入错误。
 TEST(JsonConfiguration, InputErrorsPrecedeBackendAvailability) {
     const CJsonParser cjson;
     const RapidJsonParser rapid;
@@ -595,12 +527,10 @@ TEST(JsonConfiguration, InputErrorsPrecedeBackendAvailability) {
     }
 }
 
-/// 独立翻译单元可组合调用方自定义类型与运行时核心。
 TEST(JsonExtension, CallerDefinedModelLinksAcrossTranslationUnits) {
     EXPECT_TRUE(json_consumer::verify());
 }
 
-/// 空文档和不支持序列化的应用后端均给出明确错误，不输出伪造的 null。
 TEST(JsonExtension, DumpRejectsEmptyAndUnsupportedDocuments) {
     const auto empty = dump_json(JsonDoc{});
     EXPECT_FALSE(empty);
@@ -623,7 +553,6 @@ TEST(JsonExtension, DumpRejectsEmptyAndUnsupportedDocuments) {
     EXPECT_TRUE(unsupported.text.empty());
 }
 
-/// dump_json 通过文档虚函数分派，不根据内置后端枚举强制转换。
 TEST(JsonExtension, ApplicationBackendControlsSerialization) {
     const JsonDoc document(
         std::unique_ptr<IJsonDocument>(new SerializableConstantDocument));
@@ -634,7 +563,6 @@ TEST(JsonExtension, ApplicationBackendControlsSerialization) {
     EXPECT_EQ(document.root().as_i64(), 42);
 }
 
-/// 禁用的后端必须返回明确错误，不静默切换到另一个库。
 TEST(JsonConfiguration, DisabledBackendsReportFailure) {
 #if !M1104_HAS_JSON_CJSON
     const auto cjson = CJsonParser{}.parse(string_view("{}"));
@@ -655,7 +583,6 @@ TEST(JsonConfiguration, DisabledBackendsReportFailure) {
 }
 
 #if M1104_HAS_JSON_NLOHMANN
-/// 完整数值、内嵌 NUL 键与字符串在读取及序列化往返中均不丢失。
 TEST(JsonNlohmannCapabilities, FullWidthIntegersKeysAndStrings) {
     const char text[] =
         R"({"max":9223372036854775807,"min":-9223372036854775808,)"
@@ -683,7 +610,6 @@ TEST(JsonNlohmannCapabilities, FullWidthIntegersKeysAndStrings) {
     EXPECT_EQ(dumped.text.find('\0'), std::string::npos);
 }
 
-/// 统一语法错误的字节偏移，数值溢出与无效 UTF-8 不向调用方抛原生异常。
 TEST(JsonNlohmannCapabilities, ParsingErrorsStayWithinUnifiedContract) {
     const std::string malformed = "{\n\"value\":]}";
     const auto syntax = load_json(malformed, JsonParser::NlohmannJSON);
@@ -705,7 +631,6 @@ TEST(JsonNlohmannCapabilities, ParsingErrorsStayWithinUnifiedContract) {
     EXPECT_FALSE(load_json("[1,]", JsonParser::NlohmannJSON));
 }
 
-/// 直接接入保序 DOM，输入成员顺序在紧凑输出中保持，不经中间 JSON 类型重排。
 TEST(JsonNlohmannCapabilities, DumpPreservesMemberOrder) {
     const std::string text = R"({"z":1,"a":2,"nested":{"y":3,"b":4}})";
     const auto loaded = load_json(text, JsonParser::NlohmannJSON);
@@ -717,7 +642,6 @@ TEST(JsonNlohmannCapabilities, DumpPreservesMemberOrder) {
 #endif
 
 #if M1104_HAS_JSON_RAPIDJSON
-/// RapidJSON 保留完整整数和内嵌 NUL；这些是明确的后端能力差异。
 TEST(JsonRapidCapabilities, FullWidthIntegersAndEmbeddedNulStrings) {
     const auto parsed = RapidJsonParser{}.parse(string_view(
         R"({"max":9223372036854775807,"umax":18446744073709551615,"s":"a\u0000b"})"));
@@ -745,7 +669,6 @@ TEST(JsonRapidCapabilities, FullWidthIntegersAndEmbeddedNulStrings) {
 #endif
 
 #if M1104_HAS_JSON_CJSON
-/// cJSON 能解析溢出的 double，但序列化必须报告错误而不是静默输出 null。
 TEST(JsonCJsonCapabilities, NonFiniteNumbersCannotBeDumpedAsNull) {
     const std::vector<std::string> inputs{"1e9999", "{\"nested\":[1e9999]}"};
     for (const auto &input : inputs) {

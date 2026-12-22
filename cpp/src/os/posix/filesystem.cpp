@@ -18,7 +18,6 @@ namespace mental1104 {
 namespace os {
 namespace detail {
 namespace posix {
-/// 在构造诊断文本之前保存 errno；operation 为阶段，path 为已拥有的文件路径。
 [[noreturn]] void throw_posix_error(
     const char* operation, const std::string& path) {
     const int code = errno;
@@ -26,12 +25,10 @@ namespace posix {
         std::error_code(code, std::generic_category()), operation, path);
 }
 
-/// 抛出字节 I/O 的 code 原因；operation 为步骤，路径由文件复制边界补充。
 [[noreturn]] void throw_data_error(int code, const char* operation) {
     throw std::system_error(code, std::generic_category(), operation);
 }
 
-/// 将 info 的 POSIX 模式转换成目录项类型，不访问或跟随链接目标。
 EntryKind entry_kind(const struct stat& info) noexcept {
     if (S_ISREG(info.st_mode)) return EntryKind::RegularFile;
     if (S_ISDIR(info.st_mode)) return EntryKind::Directory;
@@ -39,14 +36,12 @@ EntryKind entry_kind(const struct stat& info) noexcept {
     return EntryKind::Unsupported;
 }
 
-/// 将 info 的设备/inode 投影为平台无关快照，保留完整 64 位身份。
 FileSnapshot snapshot(const struct stat& info) noexcept {
     return FileSnapshot(
         entry_kind(info), FileIdentity{static_cast<std::uint64_t>(info.st_dev),
                               static_cast<std::uint64_t>(info.st_ino)});
 }
 
-/// 读取已存在 path 的 lstat 快照；缺失或权限错误均抛带路径的系统异常。
 struct stat read_metadata(const std::string& path) {
     struct stat info {};
     if (::lstat(path.c_str(), &info) != 0)
@@ -54,14 +49,12 @@ struct stat read_metadata(const std::string& path) {
     return info;
 }
 
-/// 比较 before/after 的实体及模式；复制时用于拒绝源被替换或类型、权限发生变化。
 bool same_snapshot_identity(
     const struct stat& before, const struct stat& after) noexcept {
     return before.st_dev == after.st_dev && before.st_ino == after.st_ino &&
            before.st_mode == after.st_mode;
 }
 
-/// 复核 path 是否仍匹配 before；mode 决定是否比较大小和时间，失败保留源项。
 void verify_entry(
     const std::string& path, const struct stat& before, Verification mode) {
     const struct stat after = read_metadata(path);
@@ -79,7 +72,6 @@ void verify_entry(
     }
 }
 
-/// 枚举 path 的直接子项并排序；错误不会被当作空目录，目录流由 RAII 关闭。
 std::vector<std::string> children(const std::string& path) {
     DIR* raw = ::opendir(path.c_str());
     if (!raw) throw_posix_error("open directory", path);
@@ -99,8 +91,6 @@ std::vector<std::string> children(const std::string& path) {
     return names;
 }
 
-/// 尽力回收本次独占的 path
-/// 临时树；只恢复临时目录权限，不跟随链接或覆盖原始异常。
 void discard_staging_tree(const std::string& path) noexcept {
     try {
         const struct stat info = read_metadata(path);
@@ -116,9 +106,6 @@ void discard_staging_tree(const std::string& path) noexcept {
     }
 }
 
-/// 在 EINTR 后重试，读取至缓冲区满或 EOF，以免短读导致误判。
-/// @param fd 借用描述符。@param data 输出字节。@param size 缓冲区容量。
-/// @return 实际字节数，0 为 EOF；错误抛系统异常。
 std::size_t read_block(int fd, char* data, std::size_t size) {
     std::size_t count = 0;
     while (count < size) {
@@ -131,8 +118,6 @@ std::size_t read_block(int fd, char* data, std::size_t size) {
     return count;
 }
 
-/// 将整个缓冲区写入 fd，处理短写、中断和零进展。
-/// @param fd 借用输出描述符。@param data 输入字节。@param size 总字节数。
 void write_all(int fd, const char* data, std::size_t size) {
     while (size) {
         const ssize_t n = ::write(fd, data, size);
@@ -144,7 +129,6 @@ void write_all(int fd, const char* data, std::size_t size) {
     }
 }
 
-/// 将 info 的时间恢复到 target 本身；链接不跟随，不复制所有者或特权位。
 void restore_times(const std::string& target, const struct stat& info) {
     const FileTimes value = file_times(info);
     const timespec times[] = {value.access, value.modified};
@@ -154,8 +138,6 @@ void restore_times(const std::string& target, const struct stat& info) {
     }
 }
 
-/// 分块复制并读回核验借用的 input/output；expected 为复制前的长度。
-/// @throws std::system_error 读写或校验失败，不关闭调用方持有的描述符。
 void copy_and_verify(int input, int output, std::uint64_t expected) {
     std::array<char, 65536> a;
     std::array<char, 65536> b;

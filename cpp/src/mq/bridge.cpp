@@ -14,12 +14,10 @@ namespace mq {
 /// 关闭以及所有已接受 callback 完成派发。
 class ProducerState : public std::enable_shared_from_this<ProducerState> {
 public:
-  /// @param backend 非空 Producer backend 的共享所有权。
   explicit ProducerState(const std::shared_ptr<IProducerBackend> &backend)
       : backend(backend), closing(false), closed(false), active_sync(0),
         pending_async(0) {}
 
-  /// 同步转发一条消息，并把后端异常转换为 SendResult。
   SendResult send(const Message &message) {
     {
       std::lock_guard<std::mutex> lock(mutex);
@@ -43,10 +41,6 @@ public:
     return result;
   }
 
-  /// 提交异步发送并建立 exactly-once completion 门禁。
-  ///
-  /// backend 同步拒绝时直接减少 pending 计数且不调用用户 callback；一旦 backend
-  /// 接受，Completion 保持 ProducerState 所有权并保证最终只派发一次结果。
   OperationResult send_async(Message message,
                              const DeliveryCallback &callback) {
     {
@@ -64,15 +58,10 @@ public:
       std::shared_ptr<ProducerState> state;
       DeliveryCallback callback;
 
-      /// 保存共享状态，避免 callback 到达前 Bridge 状态悬空。
       Completion(const std::shared_ptr<ProducerState> &state,
                  const DeliveryCallback &callback)
           : done(false), state(state), callback(callback) {}
 
-      /// exactly-once 派发最终结果并释放 pending 计数。
-      ///
-      /// 用户 callback 在 detached 线程中执行；started promise 只确认线程已启动，
-      /// close 不等待用户业务逻辑任意长时间。callback 异常被线程边界捕获。
       void finish(const SendResult &result) {
         if (done.exchange(true))
           return;
@@ -126,10 +115,6 @@ public:
     return accepted;
   }
 
-  /// 幂等关闭共享 backend。
-  ///
-  /// 首个调用负责真正关闭；并发调用等待 closed。顺序为等待同步 send、关闭 backend、
-  /// 再等待已接受异步请求完成派发。
   OperationResult close() {
     {
       std::unique_lock<std::mutex> lock(mutex);
@@ -170,7 +155,6 @@ public:
   OperationResult close_result;
 };
 
-/// 接管 unique_ptr backend 并转换为异步安全的共享状态。
 Producer::Producer(std::unique_ptr<IProducerBackend> backend)
     : state_(new ProducerState(
           std::shared_ptr<IProducerBackend>(std::move(backend)))) {
@@ -179,7 +163,6 @@ Producer::Producer(std::unique_ptr<IProducerBackend> backend)
                               "backend must not be null"));
 }
 
-/// 使用已有共享 backend 创建 Producer。
 Producer::Producer(const std::shared_ptr<IProducerBackend> &backend)
     : state_(new ProducerState(backend)) {
   if (!backend)
@@ -187,7 +170,6 @@ Producer::Producer(const std::shared_ptr<IProducerBackend> &backend)
                               "backend must not be null"));
 }
 
-/// 析构时尽力关闭，不允许异常越过析构边界。
 Producer::~Producer() noexcept {
   if (state_) {
     try {
@@ -197,11 +179,9 @@ Producer::~Producer() noexcept {
   }
 }
 
-/// 移动共享状态，源对象变为空 facade。
 Producer::Producer(Producer &&other) noexcept
     : state_(std::move(other.state_)) {}
 
-/// 关闭当前状态后接管源对象状态。
 Producer &Producer::operator=(Producer &&other) noexcept {
   if (this != &other) {
     if (state_) {
@@ -215,14 +195,12 @@ Producer &Producer::operator=(Producer &&other) noexcept {
   return *this;
 }
 
-/// 转发同步发送；空 facade 返回 Closed。
 SendResult Producer::send(const Message &message) {
   return state_ ? state_->send(message)
                 : SendResult::failure(MQError(ErrorCode::Closed, "send",
                                               "producer has no backend"));
 }
 
-/// 兼容 Record 发送入口，失败时抛统一异常。
 void Producer::send(const Record &record) {
   Message message;
   message.payload = record;
@@ -231,10 +209,8 @@ void Producer::send(const Record &record) {
     throw MQException(result.error);
 }
 
-/// 创建共享同一 ProducerState 的异步 facade。
 AsyncProducer Producer::async() const { return AsyncProducer(state_); }
 
-/// 兼容 Record 异步入口，提交失败时抛统一异常。
 void Producer::send_async(const Record &record,
                           const SendCallback &callback) const {
   Message message;
@@ -244,19 +220,15 @@ void Producer::send_async(const Record &record,
     throw MQException(result.error);
 }
 
-/// 幂等关闭 ProducerState。
 OperationResult Producer::close() {
   return state_ ? state_->close() : OperationResult::success();
 }
 
-/// 构造空异步 facade。
 AsyncProducer::AsyncProducer() {}
 
-/// 保存共享 ProducerState。
 AsyncProducer::AsyncProducer(const std::shared_ptr<ProducerState> &state)
     : state_(state) {}
 
-/// 转发异步发送；空 facade 返回 Closed。
 OperationResult AsyncProducer::send_async(
     Message message, const DeliveryCallback &callback) const {
   return state_ ? state_->send_async(message, callback)
@@ -265,7 +237,6 @@ OperationResult AsyncProducer::send_async(
                               "producer has no backend"));
 }
 
-/// 关闭共享 ProducerState。
 OperationResult AsyncProducer::close() {
   return state_ ? state_->close() : OperationResult::success();
 }
@@ -276,13 +247,11 @@ OperationResult AsyncProducer::close() {
 /// 手动 receive 使用 receipts 将 MessagePtr 映射为 backend 私有 Receipt。
 class ConsumerState : public std::enable_shared_from_this<ConsumerState> {
 public:
-  /// 保存 backend 和兼容 listener。
   explicit ConsumerState(const std::shared_ptr<IConsumerBackend> &backend,
                          const MessageListener &listener)
       : backend(backend), listener(listener), running(false), stopping(false),
         closed(false) {}
 
-  /// 析构时尽力停止并关闭，不向外抛异常。
   ~ConsumerState() {
     try {
       close();
@@ -290,7 +259,6 @@ public:
     }
   }
 
-  /// 非阻塞启动唯一 worker 线程。
   OperationResult start(const MessageHandler &handler) {
     std::lock_guard<std::mutex> lock(mutex);
     if (closed)
@@ -312,7 +280,6 @@ public:
     return OperationResult::success();
   }
 
-  /// worker 主循环：短超时 receive、串行 handler、按结果执行 ack/nack。
   void run_loop() {
     for (;;) {
       {
@@ -367,8 +334,6 @@ public:
     cv.notify_all();
   }
 
-  /// 幂等停止 worker，并等待当前 receive/handler 返回。
-  /// worker 内部调用 stop 时 detach 自身，避免 self-join 死锁。
   OperationResult stop() {
     std::thread joiner;
     {
@@ -389,7 +354,6 @@ public:
     return OperationResult::success();
   }
 
-  /// 幂等停止 worker 后关闭 backend。
   OperationResult close() {
     {
       std::lock_guard<std::mutex> lock(mutex);
@@ -411,7 +375,6 @@ public:
     return result;
   }
 
-  /// 在 start 未运行时同步拉取消息，并登记 MessagePtr 到 Receipt 的映射。
   MessagePtr receive_manual(int timeout_millis) {
     {
       std::lock_guard<std::mutex> lock(mutex);
@@ -436,7 +399,6 @@ public:
     return message;
   }
 
-  /// 取出并删除 MessagePtr 对应的 Receipt，防止重复确认。
   ReceiptPtr take_receipt(const MessagePtr &message) {
     if (!message)
       throw MQException(MQError(ErrorCode::InvalidMessage, "receipt",
@@ -466,7 +428,6 @@ public:
   std::map<const Message *, ReceiptPtr> receipts;
 };
 
-/// 接管 unique_ptr backend 创建 ConsumerState。
 Consumer::Consumer(std::unique_ptr<IConsumerBackend> backend)
     : state_(new ConsumerState(
           std::shared_ptr<IConsumerBackend>(std::move(backend)),
@@ -476,7 +437,6 @@ Consumer::Consumer(std::unique_ptr<IConsumerBackend> backend)
                               "backend must not be null"));
 }
 
-/// 使用已有共享 backend 和兼容 listener 创建 Consumer。
 Consumer::Consumer(const std::shared_ptr<IConsumerBackend> &backend,
                    const MessageListener &listener)
     : state_(new ConsumerState(backend, listener)) {
@@ -485,7 +445,6 @@ Consumer::Consumer(const std::shared_ptr<IConsumerBackend> &backend,
                               "backend must not be null"));
 }
 
-/// 析构时尽力关闭，不允许异常越过析构边界。
 Consumer::~Consumer() noexcept {
   if (state_) {
     try {
@@ -495,11 +454,9 @@ Consumer::~Consumer() noexcept {
   }
 }
 
-/// 移动 ConsumerState，源对象变为空 facade。
 Consumer::Consumer(Consumer &&other) noexcept
     : state_(std::move(other.state_)) {}
 
-/// 关闭当前状态后接管源对象状态。
 Consumer &Consumer::operator=(Consumer &&other) noexcept {
   if (this != &other) {
     if (state_) {
@@ -513,24 +470,20 @@ Consumer &Consumer::operator=(Consumer &&other) noexcept {
   return *this;
 }
 
-/// 非阻塞启动消费线程；空 facade 返回 Closed。
 OperationResult Consumer::start(const MessageHandler &handler) {
   return state_ ? state_->start(handler)
                 : OperationResult::failure(MQError(ErrorCode::Closed, "start",
                                                    "consumer has no backend"));
 }
 
-/// 幂等停止消费线程。
 OperationResult Consumer::stop() {
   return state_ ? state_->stop() : OperationResult::success();
 }
 
-/// 幂等关闭 ConsumerState。
 OperationResult Consumer::close() {
   return state_ ? state_->close() : OperationResult::success();
 }
 
-/// 在线程安全锁下读取 running 状态。
 bool Consumer::running() const {
   if (!state_)
     return false;
@@ -538,12 +491,10 @@ bool Consumer::running() const {
   return state_->running;
 }
 
-/// 转发兼容手动 receive。
 MessagePtr Consumer::receive(int timeout_millis) {
   return state_->receive_manual(timeout_millis);
 }
 
-/// 消费并确认 MessagePtr 对应的 Receipt。
 void Consumer::acknowledge(const MessagePtr &message) {
   OperationResult result =
       state_->backend->acknowledge(state_->take_receipt(message));
@@ -551,7 +502,6 @@ void Consumer::acknowledge(const MessagePtr &message) {
     throw MQException(result.error);
 }
 
-/// 消费并否认 MessagePtr 对应的 Receipt。
 void Consumer::negative_acknowledge(const MessagePtr &message) {
   OperationResult result =
       state_->backend->negative_acknowledge(state_->take_receipt(message));
@@ -559,14 +509,12 @@ void Consumer::negative_acknowledge(const MessagePtr &message) {
     throw MQException(result.error);
 }
 
-/// 转发取消订阅，失败时抛统一异常。
 void Consumer::unsubscribe() {
   OperationResult result = state_->backend->unsubscribe();
   if (!result.ok)
     throw MQException(result.error);
 }
 
-/// 转发重新订阅，失败时抛统一异常。
 void Consumer::resubscribe() {
   OperationResult result = state_->backend->resubscribe();
   if (!result.ok)

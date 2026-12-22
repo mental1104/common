@@ -12,7 +12,6 @@ namespace mq {
 /// 具体 Kafka/Pulsar Receipt 只在对应 backend 源文件中定义；公共 Message 不保存 SDK 对象。
 class Receipt {
 public:
-  /// 虚析构确保通过基类智能指针释放具体 SDK 凭据。
   virtual ~Receipt() {}
 };
 /// Receipt 的共享所有权类型；从 receive 成功持续到 ack/nack 或 backend 关闭。
@@ -29,11 +28,7 @@ struct ReceiveResult {
   bool ok;
   BackendMessage value;
   MQError error;
-  /// @param value 接收消息及凭据的副本。
-  /// @return 成功结果。
   static ReceiveResult success(const BackendMessage &value);
-  /// @param error 统一错误。
-  /// @return 失败结果。
   static ReceiveResult failure(const MQError &error);
 };
 
@@ -44,17 +39,9 @@ struct ReceiveResult {
 class IProducerBackend {
 public:
   virtual ~IProducerBackend() {}
-  /// 同步发送消息。
-  /// @param message 公共消息只读引用；实现不得保存调用方可变引用。
-  /// @return broker 最终发送结果。
   virtual SendResult send(const Message &message) = 0;
-  /// 提交异步发送。
-  /// @param message 公共消息只读引用；实现需要跨线程使用时必须复制。
-  /// @param callback 最终结果回调。请求被接受后必须 exactly once 调用。
-  /// @return success 表示请求已接受；同步拒绝时 callback 不应调用。
   virtual OperationResult send_async(const Message &message,
                                      const DeliveryCallback &callback) = 0;
-  /// 幂等关闭后端，拒绝新发送并收敛已接受请求。
   virtual OperationResult close() = 0;
 };
 
@@ -65,19 +52,11 @@ public:
 class IConsumerBackend {
 public:
   virtual ~IConsumerBackend() {}
-  /// 拉取一条消息。
-  /// @param timeout_millis 等待毫秒数；负值表示使用后端默认阻塞语义。
-  /// @return 消息和私有 Receipt，或统一错误。
   virtual ReceiveResult receive(int timeout_millis) = 0;
-  /// 确认由当前后端产生的 Receipt。
   virtual OperationResult acknowledge(const ReceiptPtr &receipt) = 0;
-  /// 否认由当前后端产生的 Receipt。
   virtual OperationResult negative_acknowledge(const ReceiptPtr &receipt) = 0;
-  /// 取消当前订阅；具体 broker 元数据删除语义由后端决定。
   virtual OperationResult unsubscribe() = 0;
-  /// 使用原配置重新建立订阅。
   virtual OperationResult resubscribe() = 0;
-  /// 幂等关闭 SDK Consumer 和连接。
   virtual OperationResult close() = 0;
 };
 

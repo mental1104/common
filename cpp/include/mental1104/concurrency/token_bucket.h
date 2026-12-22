@@ -65,7 +65,6 @@ public:
     }
   }
 
-  /// 阻塞至消耗一个令牌，取消则返回 false 且不消费。
   bool acquire(const CancellationToken *cancellation = NULL) {
     for (;;) {
       if (cancellation != NULL && cancellation->is_cancelled()) {
@@ -99,7 +98,6 @@ public:
     }
   }
 
-  /// 仅供统一调用接口使用，已消费的令牌不归还。
   void release() noexcept {}
 
 private:
@@ -157,8 +155,6 @@ private:
   const CancellationToken *cancellation_;
 };
 
-/// 包装同步调用。调用方保证 limiter 和可选 cancellation 的生命周期覆盖调用。
-/// 取消时抛出 AcquireCancelledError，不执行 callable。
 template <typename Limiter, typename Callable>
 RateLimitedCallable<Limiter, typename std::decay<Callable>::type>
 rate_limited(Limiter &limiter, Callable &&callable,

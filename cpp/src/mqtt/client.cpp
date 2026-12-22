@@ -16,27 +16,22 @@
 namespace mental1104 {
 namespace mqtt {
 
-/// 初始化一个完整 MQTT 操作结果。
 Result::Result(bool ok_value, ErrorCode code_value,
                const std::string &message_value)
     : ok(ok_value), code(code_value), message(message_value) {}
 
-/// 创建公共成功结果。
 Result Result::success() {
   return Result(true, ErrorCode::None, std::string());
 }
 
-/// 创建公共失败结果。
 Result Result::failure(ErrorCode code, const std::string &message) {
   return Result(false, code, message);
 }
 
-/// 初始化 MQTT 默认连接参数。
 ClientOptions::ClientOptions()
     : host("127.0.0.1"), port(1883), keep_alive_seconds(60),
       clean_session(true), connect_timeout(std::chrono::seconds(5)) {}
 
-/// 初始化空 MQTT 消息。
 Message::Message() : qos(QoS::AtMostOnce), retained(false) {}
 
 #ifdef M1104_HAS_MOSQUITTO
@@ -48,23 +43,15 @@ namespace {
 /// 第一次实际使用时初始化，并在进程退出阶段最后清理。
 class MosquittoLibrary {
 public:
-  /// 初始化 libmosquitto，并保存稳定初始化结果。
   MosquittoLibrary() : init_code_(mosquitto_lib_init()) {}
 
-  /// 仅在初始化成功时执行全局清理。
   ~MosquittoLibrary() {
     if (this->init_code_ == MOSQ_ERR_SUCCESS)
       mosquitto_lib_cleanup();
   }
 
-  /// 查询全局初始化是否成功。
-  ///
-  /// @return libmosquitto 可创建 client 时返回 true。
   bool ready() const { return this->init_code_ == MOSQ_ERR_SUCCESS; }
 
-  /// 返回初始化失败说明。
-  ///
-  /// @return 初始化成功时返回空字符串，否则返回 SDK 错误文本。
   std::string error() const {
     if (this->ready())
       return std::string();
@@ -76,19 +63,11 @@ private:
   int init_code_;
 };
 
-/// 返回进程唯一的 libmosquitto 生命周期守卫。
-///
-/// @return 与进程同生命周期的初始化守卫引用。
 MosquittoLibrary &mosquitto_library() {
   static MosquittoLibrary library;
   return library;
 }
 
-/// 把 libmosquitto 返回码转换为公共 Backend 错误。
-///
-/// @param operation 当前失败的 MQTT 操作名称。
-/// @param code libmosquitto 返回码。
-/// @return 包含稳定错误类型和 SDK 文本的失败结果。
 Result mosquitto_failure(const std::string &operation, int code) {
   const char *reason = mosquitto_strerror(code);
   std::ostringstream message;
@@ -103,9 +82,6 @@ Result mosquitto_failure(const std::string &operation, int code) {
 /// Client 的 SDK 隔离实现。
 class Client::Impl {
 public:
-  /// 保存配置并初始化线程状态；不创建网络连接。
-  ///
-  /// @param options 调用方传入的连接配置，复制到实现内部。
   explicit Impl(const ClientOptions &options)
       : options_(options), connected_(false)
 #ifdef M1104_HAS_MOSQUITTO
@@ -116,7 +92,6 @@ public:
   {
   }
 
-  /// 确保网络线程和 SDK client 在实现析构前已经释放。
   ~Impl() noexcept {
     try {
       this->disconnect();
@@ -128,9 +103,6 @@ public:
 #endif
   }
 
-  /// 校验配置并建立 MQTT 连接。
-  ///
-  /// @return 完成 CONNACK 握手后返回成功，否则返回稳定错误。
   Result connect() {
     const Result validation = this->validate_options();
     if (!validation.ok)
@@ -206,9 +178,6 @@ public:
 #endif
   }
 
-  /// 幂等断开 MQTT 连接并停止网络线程。
-  ///
-  /// @return 已经停止时返回成功；底层断开失败时返回 Backend。
   Result disconnect() {
 #ifndef M1104_HAS_MOSQUITTO
     this->connected_.store(false);
@@ -235,13 +204,6 @@ public:
 #endif
   }
 
-  /// 发布 MQTT 消息，不等待 QoS 完成确认。
-  ///
-  /// @param topic 非空发布主题。
-  /// @param payload 可包含空字节的消息载荷。
-  /// @param qos MQTT QoS。
-  /// @param retained 是否设置 retained 标志。
-  /// @return SDK 接受 publish 请求时返回成功。
   Result publish(const std::string &topic, const std::string &payload, QoS qos,
                  bool retained) {
     if (topic.empty())
@@ -272,11 +234,6 @@ public:
 #endif
   }
 
-  /// 提交 MQTT SUBSCRIBE。
-  ///
-  /// @param topic_filter 非空主题或通配 filter。
-  /// @param qos 请求的最大 QoS。
-  /// @return SDK 接受订阅请求时返回成功。
   Result subscribe(const std::string &topic_filter, QoS qos) {
     if (topic_filter.empty())
       return Result::failure(ErrorCode::InvalidArgument,
@@ -298,10 +255,6 @@ public:
 #endif
   }
 
-  /// 提交 MQTT UNSUBSCRIBE。
-  ///
-  /// @param topic_filter 非空主题或通配 filter。
-  /// @return SDK 接受取消订阅请求时返回成功。
   Result unsubscribe(const std::string &topic_filter) {
     if (topic_filter.empty())
       return Result::failure(ErrorCode::InvalidArgument,
@@ -321,23 +274,14 @@ public:
 #endif
   }
 
-  /// 原子替换消息回调。
-  ///
-  /// @param handler 新回调；空回调表示停止向调用方分发消息。
   void set_message_handler(const MessageHandler &handler) {
     std::lock_guard<std::mutex> lock(this->handler_mutex_);
     this->handler_ = handler;
   }
 
-  /// 查询握手后的连接状态。
-  ///
-  /// @return 当前已连接时返回 true。
   bool connected() const { return this->connected_.load(); }
 
 private:
-  /// 校验不依赖 SDK 的连接参数。
-  ///
-  /// @return 配置可用于连接时返回成功。
   Result validate_options() const {
     if (this->options_.host.empty())
       return Result::failure(ErrorCode::InvalidArgument,
@@ -358,7 +302,6 @@ private:
   }
 
 #ifdef M1104_HAS_MOSQUITTO
-  /// 在连接失败或超时路径中停止网络循环并恢复未连接状态。
   void stop_loop() {
     if (this->client_)
       mosquitto_disconnect(this->client_);
@@ -368,11 +311,6 @@ private:
     this->connected_.store(false);
   }
 
-  /// libmosquitto CONNACK 回调入口。
-  ///
-  /// @param client 触发回调的 SDK client，本实现不直接使用。
-  /// @param userdata 指向创建 client 的 Impl，不能为空。
-  /// @param code MQTT CONNACK 返回码，0 表示成功。
   static void on_connect(struct mosquitto *client, void *userdata, int code) {
     (void)client;
     Impl *self = static_cast<Impl *>(userdata);
@@ -388,11 +326,6 @@ private:
     self->connect_cv_.notify_all();
   }
 
-  /// libmosquitto 断开回调入口。
-  ///
-  /// @param client 触发回调的 SDK client，本实现不直接使用。
-  /// @param userdata 指向创建 client 的 Impl。
-  /// @param code 断开原因码，本层只维护连接状态。
   static void on_disconnect(struct mosquitto *client, void *userdata, int code) {
     (void)client;
     (void)code;
@@ -401,11 +334,6 @@ private:
       self->connected_.store(false);
   }
 
-  /// libmosquitto 消息回调入口。
-  ///
-  /// @param client 触发回调的 SDK client，本实现不直接使用。
-  /// @param userdata 指向创建 client 的 Impl。
-  /// @param native_message SDK 消息，只在本回调期间有效。
   static void on_message(struct mosquitto *client, void *userdata,
                          const struct mosquitto_message *native_message) {
     (void)client;
@@ -458,7 +386,6 @@ private:
 #endif
 };
 
-/// 查询 libmosquitto 后端可用性。
 bool available() {
 #ifdef M1104_HAS_MOSQUITTO
   return mosquitto_library().ready();
@@ -467,40 +394,31 @@ bool available() {
 #endif
 }
 
-/// 保存实现对象，不在构造阶段访问网络。
 Client::Client(const ClientOptions &options) : impl_(new Impl(options)) {}
 
-/// 通过 Impl 的 RAII 路径释放网络资源。
 Client::~Client() noexcept {}
 
-/// 转发连接操作。
 Result Client::connect() { return this->impl_->connect(); }
 
-/// 转发断开操作。
 Result Client::disconnect() { return this->impl_->disconnect(); }
 
-/// 转发发布原语。
 Result Client::publish(const std::string &topic, const std::string &payload,
                        QoS qos, bool retained) {
   return this->impl_->publish(topic, payload, qos, retained);
 }
 
-/// 转发订阅原语。
 Result Client::subscribe(const std::string &topic_filter, QoS qos) {
   return this->impl_->subscribe(topic_filter, qos);
 }
 
-/// 转发取消订阅原语。
 Result Client::unsubscribe(const std::string &topic_filter) {
   return this->impl_->unsubscribe(topic_filter);
 }
 
-/// 转发消息回调替换。
 void Client::set_message_handler(const MessageHandler &handler) {
   this->impl_->set_message_handler(handler);
 }
 
-/// 返回当前连接状态。
 bool Client::connected() const { return this->impl_->connected(); }
 
 } // namespace mqtt

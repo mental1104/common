@@ -6,8 +6,6 @@ namespace mental1104 {
 namespace os {
 namespace detail {
 namespace {
-/// 复核 path 的 before 快照；mode 决定比较范围，给 OS
-/// 诊断补上移动协议的上下文。
 void verify_source(const std::string& path, const struct stat& before,
     posix::Verification mode = posix::Verification::Complete) {
     try {
@@ -20,20 +18,16 @@ void verify_source(const std::string& path, const struct stat& before,
 /// posix::TemporaryDirectory 拥有。
 class SourceTree {
 public:
-    /// 保存 source 路径副本；只维护本次复制与清理需要的快照。
     explicit SourceTree(const std::string& source) : source_(source) {}
     SourceTree(const SourceTree&) = delete;
     SourceTree& operator=(const SourceTree&) = delete;
-    /// 将源复制到私有 target，并更新本对象的快照清单；发布前不删除源。
     void copy_to(const std::string& target) {
         this->copy_entry(this->source_, target);
     }
-    /// 复核本次复制的所有源项；检测只能发现可观察变化，不能代替调用方排他访问。
     void verify_unchanged() const {
         for (const auto& entry : this->entries_)
             verify_source(entry.path, entry.info);
     }
-    /// 发布后按清单后序删除源；失败保留目标和剩余源，不递归删除未知新增项。
     void remove_source() {
         try {
             this->verify_unchanged();
@@ -73,7 +67,6 @@ private:
         struct stat info;
     };
 
-    /// 复制 source 到 target 并登记快照，分派只依据源的本机类型，不跟随链接。
     void copy_entry(const std::string& source, const std::string& target) {
         const struct stat info = posix::read_metadata(source);
         this->entries_.push_back(Entry{source, info});
@@ -95,8 +88,6 @@ private:
         verify_source(source, info);
     }
 
-    /// 独占创建 target，复制 source 并读回校验；before
-    /// 是原始快照，文件描述符在本方法内关闭。
     void copy_regular(const std::string& source, const std::string& target,
         const struct stat& before) {
         unique_fd input = posix::open_copy_source(source, before);
@@ -112,14 +103,11 @@ private:
         posix::close_file(std::move(output), target);
     }
 
-    /// 只复制 source 的链接文本到 target；info 用于恢复链接本身的时间。
     void copy_link(const std::string& source, const std::string& target,
         const struct stat& info) {
         posix::create_link(target, posix::read_link(source), info);
     }
 
-    /// 在 target 建立私有目录并复制 source 子项；info
-    /// 的权限与时间在递归结束后恢复并同步。
     void copy_directory(const std::string& source, const std::string& target,
         const struct stat& info) {
         unique_fd directory = posix::create_private_directory(target);

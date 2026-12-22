@@ -22,15 +22,12 @@ using namespace sw::redis;
 // 测试基类：统一初始化/跳过逻辑
 class RedisLockTest : public ::testing::Test {
 protected:
-  // SetUpTestSuite 是套件级静态钩子（必须 static），在首个用例执行前运行一次
   static void SetUpTestSuite() {
     redis_ = create_redis_from_env(); // 套件启动时建一次连接，供所有用例复用
   }
 
-  // TearDownTestSuite 在套件内最后一个用例结束后调用一次，用于清理套件级资源
   static void TearDownTestSuite() { redis_.reset(); }
 
-  // SetUp 是每个用例前的实例方法，可访问 this/成员
   void SetUp() override {
     if (!redis_) {
       GTEST_SKIP() << "Environment variables REDIS_HOST and REDIS_PORT are not "
@@ -43,18 +40,7 @@ protected:
 
 std::shared_ptr<Redis> RedisLockTest::redis_ = nullptr;
 
-// 测试阅读指南：
-// - MultiThreadMutexTest：100 线程抢同一锁，仅一个进入临界区，验证互斥。
-// - ReentrantLockTest：同一 RedisLock 对象重复加锁返回 false，说明非可重入。
-// - MultiThreadStringIncrementTest：持锁下读取/累加 Redis
-// 中的字符串值，最终值等于并发数×循环次数。
-// - LockExpiresAndReacquirable：等待锁自然过期后可再次获取。
-// - 测试依赖环境变量 REDIS_HOST/REDIS_PORT/REDISCLI_AUTH
-// 创建连接，连接失败会跳过。
 
-// ======================================================================
-// 单元测试：多线程争抢同一把分布式锁，验证互斥性
-// ======================================================================
 TEST_F(RedisLockTest,
        MultiThreadMutexTest) { // TEST_F 按测试夹具类分组，自动复用
                                // SetUp/成员；TEST 按手动命名的套件分组
@@ -136,9 +122,6 @@ TEST_F(RedisLockTest,
               // 拼接到失败消息（写入 gtest 的输出流）
 }
 
-// ======================================================================
-// 单元测试：测试同一线程重复获取锁（非可重入）
-// ======================================================================
 TEST_F(RedisLockTest, ReentrantLockTest) { // 同上，使用基类共享 redis_
   std::string lock_key =
       mental1104::key_with_random_suffix("test:distributed_lock_reentrant");
@@ -160,9 +143,6 @@ TEST_F(RedisLockTest, ReentrantLockTest) { // 同上，使用基类共享 redis_
   lock.unlock();
 }
 
-// ======================================================================
-// 单元测试：多个线程争抢同一把锁，对 Redis 中的数组元素进行累加
-// ======================================================================
 TEST_F(RedisLockTest, MultiThreadStringIncrementTest) { // 同上
   // 定义测试键
   std::string lock_key = mental1104::key_with_random_suffix("test:array_lock");
@@ -253,9 +233,6 @@ TEST_F(RedisLockTest, MultiThreadStringIncrementTest) { // 同上
   EXPECT_EQ(final_count, thread_count * loop_count);
 }
 
-// ======================================================================
-// 单元测试：等待锁过期后可再次获取
-// ======================================================================
 TEST_F(RedisLockTest, LockExpiresAndReacquirable) {
   std::string lock_key =
       mental1104::key_with_random_suffix("test:lock_expire_reacquire");

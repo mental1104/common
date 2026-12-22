@@ -13,7 +13,6 @@ class IExecutor {
 public:
   virtual ~IExecutor() = default;
 
-  // fire-and-forget 语义，不关心返回值
   virtual void execute(std::function<void()> fn) = 0;
 };
 

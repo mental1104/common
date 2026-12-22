@@ -16,7 +16,6 @@ struct ThrowHash {
     }
 };
 
-// 析构回调既读取统计又调用缓存；失败时由 main 的看门线程终止，不能无限挂住。
 template <typename Policy>
 bool exercise_reentry() {
     for (int operation = 0; operation < 4; ++operation) {

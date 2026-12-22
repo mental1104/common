@@ -18,12 +18,6 @@
 #if M1104_HAS_JSON_CJSON || M1104_HAS_JSON_RAPIDJSON || M1104_HAS_JSON_NLOHMANN
 namespace {
 
-/// 构造可按固定规模重复使用的嵌套 JSON，覆盖文本、数字、布尔、null 和数组。
-/// @param users 用户记录数；每条记录包含独立的资料与分数字段。
-/// @param scores_len 每条用户记录的分数数量。
-/// @param matrix_n 矩阵的行数和列数，生成 matrix_n 乘 matrix_n 个数值。
-/// @param tags 元数据中的字符串标签数量。
-/// @return 独立持有的 UTF-8 JSON 文本，生成过程不依赖被测解析后端。
 std::string make_complex_json(std::size_t users, std::size_t scores_len = 16,
     std::size_t matrix_n = 16, std::size_t tags = 12) {
     std::string s;
@@ -85,8 +79,6 @@ struct ProcessUsage {
     long involuntary_switches{0};
 };
 
-/// 读取当前进程资源，供整批吞吐迭代前后求差，不在每次解析时调用。
-/// @return POSIX 读取成功时 available=true；RSS 为进程存活至今的峰值。
 ProcessUsage process_usage() {
     ProcessUsage result;
 #if defined(__unix__) || defined(__APPLE__)
@@ -108,11 +100,6 @@ ProcessUsage process_usage() {
     return result;
 }
 
-/// 将吞吐批次的资源差写入框架输出，避免在计时循环中采集操作系统指标。
-/// @param state 当前 trial 的计数器拥有者。
-/// @param before 吞吐循环开始前的进程快照。
-/// @param after 吞吐循环结束后、延迟采样之前的进程快照。
-/// @param wall_seconds 此批迭代的墙钟秒数，包含框架启动和结束计时的微小成本。
 void record_usage(benchmark::State &state, const ProcessUsage &before,
     const ProcessUsage &after, double wall_seconds) {
     // 不支持进程资源采集的平台不能用零值伪造测量结果。
@@ -130,10 +117,6 @@ void record_usage(benchmark::State &state, const ProcessUsage &before,
         after.involuntary_switches - before.involuntary_switches);
 }
 
-/// 在吞吐计时结束后单独采样每次加载与释放的墙钟延迟。
-/// @tparam Parser 当前 trial 使用的内置后端。
-/// @param state 当前 trial，失败时记录错误，成功时添加纳秒分位数计数器。
-/// @param input 只读稳定输入，构造和持有成本不计入单次解析。
 template <mental1104::JsonParser Parser>
 void sample_latency(
     benchmark::State &state, const mental1104::string_view &input) {
@@ -164,16 +147,13 @@ void sample_latency(
     state.counters["latency_samples"] = static_cast<double>(samples);
 }
 
-/// 使用统一加载入口比较已编入库的后端，每次迭代创建并释放一个独立 DOM。
-/// @tparam Parser 后端枚举，所有后端均使用相同的输入和公共校验路径。
-/// @param state 框架迭代状态，range(0)=0 为短对象，否则为嵌套文档用户数。
 template <mental1104::JsonParser Parser>
 void BM_iface_parse(benchmark::State &state) {
     const std::size_t users = static_cast<std::size_t>(state.range(0));
     const std::string json =
         users == 0 ? R"({"id":42,"name":"Espeon","active":true,"value":null})"
                    : make_complex_json(users);
-    // 旧标准的 string_view 是拥有型 string，适配只做一次，不能混入重复解析。
+    // 在循环外构造视图，避免重复计入解析耗时。
     const mental1104::string_view input(json.data(), json.size());
     {
         const auto checked = mental1104::load_json(input, Parser);
@@ -212,8 +192,6 @@ void BM_iface_parse(benchmark::State &state) {
 }
 
 #if M1104_HAS_JSON_CJSON
-/// 通过统一入口测量 cJSON；输入准备和资源采集在计时循环之外完成。
-/// @param state 框架提供的当前规模及 trial 状态。
 void BM_iface_cjson(benchmark::State &state) {
     BM_iface_parse<mental1104::JsonParser::CJSON>(state);
 }
@@ -229,8 +207,6 @@ BENCHMARK(BM_iface_cjson)
 #endif
 
 #if M1104_HAS_JSON_RAPIDJSON
-/// 通过相同公共入口测量 RapidJSON，不借用或泄漏原生 DOM。
-/// @param state 框架提供的当前规模及 trial 状态。
 void BM_iface_rapid(benchmark::State &state) {
     BM_iface_parse<mental1104::JsonParser::RapidJSON>(state);
 }
@@ -246,8 +222,6 @@ BENCHMARK(BM_iface_rapid)
 #endif
 
 #if M1104_HAS_JSON_NLOHMANN
-/// 通过相同公共入口测量 nlohmann JSON，与其他后端复用同一输入生成器。
-/// @param state 框架提供的当前规模及 trial 状态。
 void BM_iface_nlohmann(benchmark::State &state) {
     BM_iface_parse<mental1104::JsonParser::NlohmannJSON>(state);
 }

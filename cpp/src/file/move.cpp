@@ -6,8 +6,6 @@ namespace file {
 namespace backend = os::detail;
 using backend::throw_move_error;
 namespace {
-/// 复核 source 已移除，并完成平台支持的目录同步；target 是已发布路径。
-/// 任一检查失败均报告发布后错误，不回滚目标，也不重新执行命名。
 void verify_rename(const std::string& source, const std::string& target) {
     std::error_code source_error;
     try {

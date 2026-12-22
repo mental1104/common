@@ -10,7 +10,6 @@
 #include "mental1104/core/cache.h"
 #include "mental1104/logging/adapters/cache_printer.h"
 
-// 首例：只包装函数，类型和默认容量自动确定；用调用次数验证实际命中。
 TEST(FunctionCache, MinimalCompleteUsage) {
     int calls = 0;
     auto cached = mental1104::make_lru_cache([&](int x) {
@@ -464,9 +463,7 @@ TEST(FunctionCache, RejectsEmptyCallableAtConstruction) {
     // 普通对象不需要 bool 转换；有效 std::function 继续作为具体 Callable 存储。
     auto valid = mental1104::make_cache(Functor());
     EXPECT_EQ(valid(21), 42);
-#if M1104_HAS_CXX17
     int (*noexcept_pointer)(int) noexcept = nullptr;
     EXPECT_THROW(
         mental1104::make_cache(noexcept_pointer), std::invalid_argument);
-#endif
 }

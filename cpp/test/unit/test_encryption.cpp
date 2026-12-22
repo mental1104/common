@@ -10,7 +10,6 @@ using mental1104::encryption::CipherAlgorithm;
 using mental1104::encryption::decrypt;
 using mental1104::encryption::encrypt;
 
-/// 通过公开入口串起显式密钥、GCM 加密和自动识别解密，资源由库内 RAII 释放。
 TEST(EncryptionTest, MinimalGcmRoundTrip) {
     const std::string key = "0123456789abcdef0123456789abcdef";
     const std::string ciphertext =
@@ -18,7 +17,6 @@ TEST(EncryptionTest, MinimalGcmRoundTrip) {
     EXPECT_EQ(decrypt(ciphertext, key), "secret");
 }
 
-/// 默认调用、仅传 Key 及显式空指针均不能隐式使用 Key 作为新的 CBC IV。
 TEST(EncryptionTest, CbcRequiresExplicitIv) {
     const std::string key = "0123456789abcdef";
     EXPECT_THROW(encrypt("secret"), std::invalid_argument);
@@ -29,8 +27,6 @@ TEST(EncryptionTest, CbcRequiresExplicitIv) {
     EXPECT_THROW(encrypt("secret", key, &empty_iv), std::invalid_argument);
 }
 
-/// 显式 IV 保持旧 CBC 字节格式；固定 IV
-/// 仅用于向量回归，真实加密应重新随机生成。
 TEST(EncryptionTest, ExplicitCbcMatchesHistoricalVector) {
     const std::string iv = "abcdefghijklmnop";
     const std::string ciphertext = encrypt("secret", "0ePThPnLaJcWFcRc", &iv);
@@ -38,7 +34,6 @@ TEST(EncryptionTest, ExplicitCbcMatchesHistoricalVector) {
     EXPECT_EQ(decrypt(ciphertext, "0ePThPnLaJcWFcRc", &iv), "secret");
 }
 
-/// 固定历史 CBC 与独立 GCM 向量可解密，防止参数收紧损害已有数据和跨语言格式。
 TEST(EncryptionTest, DecryptsHistoricalAndGcmVectors) {
     EXPECT_EQ(decrypt("MUSltWQ6CEFtWbeYRymj+A=="), "Default test");
     const std::string key = "0123456789abcdef0123456789abcdef";
@@ -48,7 +43,6 @@ TEST(EncryptionTest, DecryptsHistoricalAndGcmVectors) {
     EXPECT_EQ(decrypt(fixture, key), "cross-language secret");
 }
 
-/// GCM 继续拒绝旧 salt、默认 Key、错误 Key 和有效 Base64 内的 Tag 篡改。
 TEST(EncryptionTest, GcmPreservesAuthenticationAndSaltRules) {
     const std::string key = "0123456789abcdef0123456789abcdef";
     const std::string iv = "abcdefghijklmnop";

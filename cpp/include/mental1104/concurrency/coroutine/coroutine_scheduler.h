@@ -39,31 +39,20 @@ public:
 /// 维护就绪任务队列和完成计数的基础调度器，借用 IExecutor。
 class BasicCoroutineScheduler : public ICoroutineScheduler {
 public:
-  /// 借用执行器并提交长期运行的调度循环。
-  /// @param executor 必须活到调度工作退出，调用方负责其生命周期。
-  /// @param scheduler_workers 调度循环数量，0 按 1 处理。
   explicit BasicCoroutineScheduler(IExecutor &executor,
                                    std::size_t scheduler_workers = 1);
 
-  /// 请求调度循环停止；沿用执行器负责工作线程回收的现有约定。
   ~BasicCoroutineScheduler() override;
 
-  /// 接管任务帧并加入受锁保护的就绪队列。
-  /// @param t 转移所有权的协程任务。
   void spawn_task(Task t) override;
 
-  /// 阻塞到 pending 归零；不主动停止调度循环。
   void wait_all() override;
 
-  /// 幂等设置停止状态，供调度循环观察。
   void stop();
 
 private:
-  /// 向借用的执行器提交调度循环。
-  /// @param workers 循环数量，0 按 1 处理。
   void start(std::size_t workers);
 
-  /// 在执行器线程中推进任务，完成时减少 pending，挂起时重新入队。
   void scheduler_loop();
 
 private:

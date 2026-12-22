@@ -15,7 +15,6 @@ struct MoveOnly {
 };
 }  // namespace
 
-// 独立消费程序不链接 GoogleTest，实际按库标准编译。
 int main() {
     auto lru = mental1104::make_lru_cache(MoveOnly());
     if (lru(std::string("a")) != 43 || lru(std::string("a")) != 43 ||

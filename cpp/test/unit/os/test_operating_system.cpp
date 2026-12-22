@@ -26,8 +26,6 @@ static_assert(!std::is_destructible<mental1104::os::OperatingSystem<
 /// 独占当前测试工作目录中的 ASCII 子目录；资源准备不依赖待测 OS 入口。
 class TestDirectory {
 public:
-    /// 原生原子创建私有目录，避免预检查竞争；路径保持相对形式以支持 Unicode
-    /// 工作目录。
     TestDirectory() {
 #if M1104_OS_WINDOWS
         for (unsigned attempt = 0; attempt < 100; ++attempt) {
@@ -49,7 +47,6 @@ public:
                 errno, std::generic_category(), "create OS test directory");
 #endif
     }
-    /// 只回收场景已知文件及空根目录，失败不覆盖测试诊断，不递归删除外部路径。
     ~TestDirectory() noexcept {
         try {
             for (const char* name : {"source", "target", "existing"})
@@ -61,14 +58,12 @@ public:
     }
     TestDirectory(const TestDirectory&) = delete;
     TestDirectory& operator=(const TestDirectory&) = delete;
-    /// 返回场景根路径的借用，生命周期不超过本对象。
     const std::string& path() const noexcept { return this->path_; }
 
 private:
     std::string path_;
 };
 
-/// 读取 path 的全部测试文本，返回拥有的副本；流退出时自动关闭。
 std::string read_file(const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(input),
@@ -76,8 +71,6 @@ std::string read_file(const std::string& path) {
 }
 }  // namespace
 
-/// 最小完整用法：准备并关闭源，经 OS
-/// 基类查询、命名、读取、按能力同步并删除，最后回收目录。
 TEST(OperatingSystem, MinimalCompleteUsage) {
     TestDirectory directory;
     const std::string source = directory.path() + "/source",
@@ -100,7 +93,6 @@ TEST(OperatingSystem, MinimalCompleteUsage) {
     EXPECT_FALSE(system.inspect(target).exists());
 }
 
-/// 默认冲突必须保留两端，显式替换才发布新内容；基类调用不依赖具体操作系统类型。
 TEST(OperatingSystem, ConflictAndExplicitReplace) {
     TestDirectory directory;
     const auto source = directory.path() + "/source",
@@ -122,7 +114,6 @@ TEST(OperatingSystem, ConflictAndExplicitReplace) {
     EXPECT_FALSE(system.inspect(source).exists());
 }
 
-/// 非法路径在基类入口统一拒绝，不把含 NUL 的字符串截短后交给本机 API。
 TEST(OperatingSystem, CommonPathValidationPreservesSource) {
     TestDirectory directory;
     const auto source = directory.path() + "/source";
@@ -149,7 +140,6 @@ TEST(OperatingSystem, CommonPathValidationPreservesSource) {
     EXPECT_EQ(read_file(source), "safe");
 }
 
-/// 单项删除不能递归清空非空目录，也不能用目录入口删除普通文件。
 TEST(OperatingSystem, RemovalDoesNotTraverseDirectories) {
     TestDirectory directory;
     const auto source = directory.path() + "/source";
@@ -170,7 +160,6 @@ TEST(OperatingSystem, RemovalDoesNotTraverseDirectories) {
     EXPECT_FALSE(missing.same_file_as(missing));
 }
 
-/// 目录同步能力是平台契约；不支持时明确失败，不能把空操作当作已同步。
 TEST(OperatingSystem, DirectorySyncCapability) {
     TestDirectory directory;
     const auto& system = mental1104::os::current();

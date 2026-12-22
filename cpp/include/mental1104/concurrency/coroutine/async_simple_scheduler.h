@@ -24,23 +24,14 @@ namespace mental1104 {
 /// 通过 async_simple 执行器恢复任务，并维护待完成计数与等待条件。
 class AsyncSimpleCoroutineScheduler : public ICoroutineScheduler {
 public:
-  // 使用 shared_ptr 主要是共享所有权并保证调度期间 executor
-  // 存活；若调用方能保证生命周期，也可改为引用/裸指针。
-  /// 共享执行器所有权，拒绝空执行器。
-  /// @param exec 非空执行器，调度器保存共享所有权。
   explicit AsyncSimpleCoroutineScheduler(
       std::shared_ptr<async_simple::Executor> exec);
 
-  /// 接管任务并提交首次恢复，空任务直接忽略。
-  /// @param t 转移帧所有权的任务。
   void spawn_task(Task t) override;
 
-  /// 等待 pending 归零；调用方须在销毁调度器前完成等待。
   void wait_all() override;
 
 private:
-  /// 在执行器中推进任务，完成或提交失败时归还 pending 计数。
-  /// @param task 跨异步回调共享所有权的任务帧。
   void schedule_resume(std::shared_ptr<Task> task);
 
 private:

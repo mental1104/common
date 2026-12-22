@@ -15,15 +15,12 @@ namespace {
 struct FixedJitterEngine {
     using result_type = std::uint32_t;
 
-    /// @return 引擎可返回的最小值。
     static constexpr result_type min() { return 0; }
 
-    /// @return 引擎可返回的最大值。
     static constexpr result_type max() {
         return std::numeric_limits<result_type>::max();
     }
 
-    /// @return 此实例固定返回的样本。
     result_type operator()() const { return sample; }
 
     result_type sample;
@@ -33,13 +30,10 @@ struct FixedJitterEngine {
 struct ThrowingJitterEngine {
     using result_type = FixedJitterEngine::result_type;
 
-    /// @return 引擎声明的采样下界。
     static constexpr result_type min() { return FixedJitterEngine::min(); }
 
-    /// @return 引擎声明的采样上界。
     static constexpr result_type max() { return FixedJitterEngine::max(); }
 
-    /// @throws std::runtime_error 每次采样都先记录调用再抛出。
     result_type operator()() {
         ++calls;
         throw std::runtime_error("jitter sampling failed");
@@ -50,7 +44,6 @@ struct ThrowingJitterEngine {
 
 }  // namespace
 
-/// 从生成等待到封顶、重置，演示调用方自行执行等待的完整使用流程。
 TEST(ExponentialBackoffTest, BasicSequenceAndCap) {
     using std::chrono::milliseconds;
     // 建立独立序列；next 仅计算时长，不会阻塞线程。
@@ -108,7 +101,6 @@ static_assert(std::is_constructible<ExponentialBackoff, milliseconds,
 
 }  // namespace
 
-/// 验证多次推进后仍可恢复初始等待。
 TEST(ExponentialBackoffTest, Reset) {
     using std::chrono::milliseconds;
     mental1104::ExponentialBackoff backoff(
@@ -120,7 +112,6 @@ TEST(ExponentialBackoffTest, Reset) {
     EXPECT_EQ(backoff.next(), milliseconds(5));  // 重置回初始
 }
 
-/// 验证毫秒计数构造、默认参数及封顶行为。
 TEST(ExponentialBackoffTest, IntegralCtorDefaultsAndCap) {
     mental1104::ExponentialBackoff backoff_int(5, 12);  // 默认 factor=2
     EXPECT_EQ(backoff_int.next(), std::chrono::milliseconds(5));
@@ -130,7 +121,6 @@ TEST(ExponentialBackoffTest, IntegralCtorDefaultsAndCap) {
     EXPECT_EQ(backoff_default.next(), std::chrono::milliseconds(10));
 }
 
-/// 验证混用不同宽度及符号的整数时，计数和封顶行为保持一致。
 TEST(ExponentialBackoffTest, IntegralCtorAcceptsMixedCounts) {
     const short signed_initial = 5;
     const unsigned short unsigned_initial = 5;
@@ -145,7 +135,6 @@ TEST(ExponentialBackoffTest, IntegralCtorAcceptsMixedCounts) {
     EXPECT_EQ(unsigned_first.next(), milliseconds(12));
 }
 
-/// 验证整数入口接受毫秒表示上限，并拒绝更大的无符号计数。
 TEST(ExponentialBackoffTest, IntegralCtorChecksRepresentationBounds) {
     using UnsignedRep = typename std::make_unsigned<milliseconds::rep>::type;
     const auto limit = milliseconds::max();
@@ -160,7 +149,6 @@ TEST(ExponentialBackoffTest, IntegralCtorChecksRepresentationBounds) {
     EXPECT_THROW(ExponentialBackoff(0, out_of_range), std::invalid_argument);
 }
 
-/// 验证可隐式转换为毫秒的时长仍通过主构造函数建立退避序列。
 TEST(ExponentialBackoffTest, DurationCtorAcceptsImplicitDurationConversion) {
     ExponentialBackoff backoff(seconds(1), milliseconds(1500), 2);
 
@@ -168,7 +156,6 @@ TEST(ExponentialBackoffTest, DurationCtorAcceptsImplicitDurationConversion) {
     EXPECT_EQ(backoff.next(), milliseconds(1500));
 }
 
-/// 验证时长构造拒绝非法的初始值、上限和倍率。
 TEST(ExponentialBackoffTest, DurationCtorRejectsInvalidArguments) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -185,7 +172,6 @@ TEST(ExponentialBackoffTest, DurationCtorRejectsInvalidArguments) {
         std::invalid_argument);
 }
 
-/// 验证毫秒计数构造同样校验初始值、上限和倍率。
 TEST(ExponentialBackoffTest, IntegralCtorRejectsInvalidArguments) {
     using mental1104::ExponentialBackoff;
 
@@ -195,7 +181,6 @@ TEST(ExponentialBackoffTest, IntegralCtorRejectsInvalidArguments) {
     EXPECT_THROW(ExponentialBackoff(5, 10, 0), std::invalid_argument);
 }
 
-/// 验证零初始值、单位倍率和初始值等于上限时，连续推进仍得到初始等待。
 TEST(ExponentialBackoffTest, AcceptsBoundaryArguments) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -213,7 +198,6 @@ TEST(ExponentialBackoffTest, AcceptsBoundaryArguments) {
     EXPECT_EQ(initial_at_cap.next(), milliseconds(10));
 }
 
-/// 验证乘积超出毫秒表示范围时直接封顶，重置后可重新推进。
 TEST(ExponentialBackoffTest, SaturatesAtMaximumDurationAndResets) {
     using std::chrono::milliseconds;
     const auto max_delay = milliseconds::max();
@@ -230,7 +214,6 @@ TEST(ExponentialBackoffTest, SaturatesAtMaximumDurationAndResets) {
     EXPECT_EQ(backoff.next(), max_delay);
 }
 
-/// 验证乘积恰好等于上限时准确到达上限。
 TEST(ExponentialBackoffTest, ReachesCapExactly) {
     using std::chrono::milliseconds;
     mental1104::ExponentialBackoff backoff(5, 10, 2);
@@ -240,7 +223,6 @@ TEST(ExponentialBackoffTest, ReachesCapExactly) {
     EXPECT_EQ(backoff.next(), milliseconds(10));
 }
 
-/// 验证上限除以倍率有余数时，等于商的当前值仍可安全相乘。
 TEST(ExponentialBackoffTest, MultipliesAtQuotientWhenCapHasRemainder) {
     using std::chrono::milliseconds;
     mental1104::ExponentialBackoff backoff(5, 11, 2);
@@ -250,7 +232,6 @@ TEST(ExponentialBackoffTest, MultipliesAtQuotientWhenCapHasRemainder) {
     EXPECT_EQ(backoff.next(), milliseconds(11));
 }
 
-/// 验证极大上限下，单位倍率和零初始值均保持各自的等待时长。
 TEST(ExponentialBackoffTest, PreservesUnitFactorAndZeroAtMaximumCap) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -264,7 +245,6 @@ TEST(ExponentialBackoffTest, PreservesUnitFactorAndZeroAtMaximumCap) {
     EXPECT_EQ(zero_initial.next(), milliseconds::zero());
 }
 
-/// 验证零比例下沿基准序列推进并封顶，且不消耗随机样本。
 TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroRatioDeterministic) {
     std::mt19937 rng(123);
     const auto original_rng = rng;
@@ -278,7 +258,6 @@ TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroRatioDeterministic) {
     EXPECT_TRUE(rng == original_rng);
 }
 
-/// 验证零时长在非零比例下连续返回零，且不消耗随机样本。
 TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroDelayDeterministic) {
     std::mt19937 rng(123);
     const auto original_rng = rng;
@@ -289,7 +268,6 @@ TEST(ExponentialBackoffTest, SymmetricJitterKeepsZeroDelayDeterministic) {
     EXPECT_TRUE(rng == original_rng);
 }
 
-/// 验证抖动围绕基准上限采样，结果允许超过基准上限。
 TEST(ExponentialBackoffTest, SymmetricJitterStaysWithinConfiguredWindow) {
     std::mt19937 rng(123);
     mental1104::ExponentialBackoff backoff(100, 100, 2);
@@ -301,7 +279,6 @@ TEST(ExponentialBackoffTest, SymmetricJitterStaysWithinConfiguredWindow) {
     }
 }
 
-/// 验证非法比例抛出异常后，基准等待和随机引擎均保持原状态。
 TEST(ExponentialBackoffTest, SymmetricJitterPreservesStateOnInvalidRatio) {
     using std::chrono::milliseconds;
     const double invalid_ratios[] = {-0.1, 1.1,
@@ -321,7 +298,6 @@ TEST(ExponentialBackoffTest, SymmetricJitterPreservesStateOnInvalidRatio) {
     }
 }
 
-/// 验证采样异常向调用方传播，退避序列仍从失败前的等待时长继续。
 TEST(ExponentialBackoffTest, SymmetricJitterPreservesBackoffOnSamplingFailure) {
     using std::chrono::milliseconds;
     ThrowingJitterEngine rng;
@@ -334,7 +310,6 @@ TEST(ExponentialBackoffTest, SymmetricJitterPreservesBackoffOnSamplingFailure) {
     EXPECT_EQ(backoff.next(), milliseconds(40));
 }
 
-/// 验证比例先于零时长快路径校验，所有非法比例均保留引擎状态。
 TEST(ExponentialBackoffTest,
     IndependentJitterRejectsInvalidRatiosBeforeSampling) {
     using mental1104::ExponentialBackoff;
@@ -358,7 +333,6 @@ TEST(ExponentialBackoffTest,
     EXPECT_TRUE(rng == original_rng);
 }
 
-/// 验证负时长在零比例和非零比例下均抛出异常，且不消耗随机样本。
 TEST(ExponentialBackoffTest,
     IndependentJitterRejectsNegativeDelayBeforeSampling) {
     using mental1104::ExponentialBackoff;
@@ -375,7 +349,6 @@ TEST(ExponentialBackoffTest,
     EXPECT_TRUE(rng == original_rng);
 }
 
-/// 验证零比例保留完整的极大时长，零时长接受比例上界，两者均不采样。
 TEST(ExponentialBackoffTest, IndependentJitterPreservesZeroFastPaths) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -391,7 +364,6 @@ TEST(ExponentialBackoffTest, IndependentJitterPreservesZeroFastPaths) {
     EXPECT_TRUE(rng == original_rng);
 }
 
-/// 验证极大时长能向下抖动，也能在超出毫秒表示范围时饱和。
 TEST(ExponentialBackoffTest, IndependentJitterHandlesExtremeDurations) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -413,7 +385,6 @@ TEST(ExponentialBackoffTest, IndependentJitterHandlesExtremeDurations) {
         max_delay);
 }
 
-/// 验证比例为 1 时允许量化为零，半毫秒仍四舍五入。
 TEST(ExponentialBackoffTest, IndependentJitterRoundsToNonnegativeMilliseconds) {
     using mental1104::ExponentialBackoff;
     using std::chrono::milliseconds;
@@ -427,7 +398,6 @@ TEST(ExponentialBackoffTest, IndependentJitterRoundsToNonnegativeMilliseconds) {
         milliseconds(2));
 }
 
-/// 验证抖动成功后基准序列恰好推进一次，封顶后抖动仍可超过基准上限。
 TEST(ExponentialBackoffTest, SymmetricJitterAdvancesBaseOnceOnSuccess) {
     using std::chrono::milliseconds;
     FixedJitterEngine low{FixedJitterEngine::min()};

@@ -161,8 +161,6 @@ public:
     this->validate();
   }
 
-  /// 解锁失败会传播给本次合并的所有调用者。此时缓存可能已经写入，
-  /// 不应据此重复执行有副作用的回源操作。双重失败见 SingleFlightCleanupError。
   RedisSingleFlightResult<Value> get_or_load(const std::string &key,
                                               const Loader &loader) {
     if (key.empty()) {

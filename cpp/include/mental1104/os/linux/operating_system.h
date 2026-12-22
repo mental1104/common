@@ -11,13 +11,10 @@ class LinuxOperatingSystem final
     friend class PosixOperatingSystem<LinuxOperatingSystem>;
 
 public:
-    /// 构造不持有文件资源的本机实现。
     LinuxOperatingSystem();
-    /// 完整对象的析构在库内完成，不持有文件资源。
     ~LinuxOperatingSystem();
 
 private:
-    /// 对 source/target 使用本系统的内核排他命名，失败抛带原生原因的异常。
     void do_rename_no_replace(
         const std::string& source, const std::string& target) const;
 };

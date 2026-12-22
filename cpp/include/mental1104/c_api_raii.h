@@ -20,7 +20,6 @@ public:
   unique_fd() noexcept : fd_(-1) {}
   explicit unique_fd(int fd) noexcept : fd_(fd) {}
 
-  /// 释放仍由本对象持有的文件描述符；析构不抛异常。
   ~unique_fd() noexcept;
 
   unique_fd(const unique_fd &) = delete;
@@ -45,12 +44,9 @@ public:
     return fd;
   }
 
-  /// 释放旧描述符并接管新描述符，相同描述符保持不变。
-  /// @param fd 转移所有权的新描述符，-1 表示清空。
   void reset(int fd = -1) noexcept;
 
 private:
-  /// 尽力关闭有效描述符，不传播 close 错误。
   void close_current() noexcept;
 
   int fd_;
@@ -63,7 +59,6 @@ public:
   unique_file() noexcept : file_(NULL) {}
   explicit unique_file(std::FILE *file) noexcept : file_(file) {}
 
-  /// 关闭仍由本对象持有的 FILE，析构不抛异常。
   ~unique_file() noexcept;
 
   unique_file(const unique_file &) = delete;
@@ -88,21 +83,14 @@ public:
     return file;
   }
 
-  /// 关闭旧文件并接管新文件，相同指针保持不变。
-  /// @param file 转移所有权的 FILE，NULL 表示清空。
   void reset(std::FILE *file = NULL) noexcept;
 
 private:
-  /// 尽力关闭有效文件，不传播 fclose 错误。
   void close_current() noexcept;
 
   std::FILE *file_;
 };
 
-/// 打开 C 文件并返回独占所有权包装。
-/// @param path 非空文件路径，不保存调用方指针。
-/// @param mode 非空 fopen 模式。
-/// @return 成功时持有文件；失败时为空包装。
 unique_file open_file(const char *path, const char *mode) noexcept;
 
 // Runs a cleanup callback once when leaving scope unless dismissed.

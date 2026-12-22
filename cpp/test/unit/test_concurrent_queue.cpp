@@ -1,7 +1,3 @@
-#include "mental1104/std/environment/compiler_support.h"
-
-#if M1104_HAS_CXX17
-
 #include "mental1104/concurrency/concurrent_queue.h"
 
 #include <gtest/gtest.h>
@@ -14,7 +10,6 @@
 #include <thread>
 #include <vector>
 
-// 验证无界队列的 FIFO 顺序、原地构造及基础状态查询。
 TEST(ConcurrentQueueTest, UnboundedQueuePreservesFifoAndSupportsEmplace) {
   mental1104::ConcurrentQueue<int> queue;
 
@@ -28,7 +23,6 @@ TEST(ConcurrentQueueTest, UnboundedQueuePreservesFifoAndSupportsEmplace) {
   EXPECT_TRUE(queue.empty());
 }
 
-// 验证队列支持不可复制的值类型，并通过移动语义返回元素。
 TEST(ConcurrentQueueTest, SupportsMoveOnlyValues) {
   mental1104::ConcurrentQueue<std::unique_ptr<int>> queue;
   EXPECT_TRUE(queue.push(std::unique_ptr<int>(new int(7))));
@@ -41,7 +35,6 @@ TEST(ConcurrentQueueTest, SupportsMoveOnlyValues) {
   }
 }
 
-// 验证有界队列满时生产者阻塞，并在消费者取走元素后继续入队。
 TEST(ConcurrentQueueTest, BoundedPushBlocksUntilSpaceIsAvailable) {
   mental1104::ConcurrentQueue<int> queue(1);
   ASSERT_TRUE(queue.push(1));
@@ -85,7 +78,6 @@ TEST(ConcurrentQueueTest, BoundedPushBlocksUntilSpaceIsAvailable) {
   }
 }
 
-// 验证空队列上的消费者会等待，直到有元素入队。
 TEST(ConcurrentQueueTest, PopBlocksUntilAnItemIsAvailable) {
   mental1104::ConcurrentQueue<int> queue;
   std::promise<void> started;
@@ -120,7 +112,6 @@ TEST(ConcurrentQueueTest, PopBlocksUntilAnItemIsAvailable) {
   queue.close();
 }
 
-// 验证关闭后拒绝新元素，但保留并排空关闭前已入队的元素。
 TEST(ConcurrentQueueTest, CloseRejectsNewItemsAndDrainsExistingItems) {
   mental1104::ConcurrentQueue<int> queue(2);
   ASSERT_TRUE(queue.push(1));
@@ -135,7 +126,6 @@ TEST(ConcurrentQueueTest, CloseRejectsNewItemsAndDrainsExistingItems) {
   EXPECT_FALSE(queue.pop().has_value());
 }
 
-// 验证关闭操作会唤醒因队列已满而阻塞的生产者。
 TEST(ConcurrentQueueTest, CloseWakesBlockedProducer) {
   mental1104::ConcurrentQueue<int> queue(1);
   ASSERT_TRUE(queue.push(1));
@@ -173,7 +163,6 @@ TEST(ConcurrentQueueTest, CloseWakesBlockedProducer) {
   EXPECT_FALSE(queue.pop().has_value());
 }
 
-// 验证关闭操作会唤醒因队列为空而阻塞的消费者。
 TEST(ConcurrentQueueTest, CloseWakesBlockedConsumer) {
   mental1104::ConcurrentQueue<int> queue;
   std::promise<void> started;
@@ -194,7 +183,6 @@ TEST(ConcurrentQueueTest, CloseWakesBlockedConsumer) {
   EXPECT_FALSE(consumer.get().has_value());
 }
 
-// 验证多个生产者和消费者并发运行时没有元素丢失或重复交付。
 TEST(ConcurrentQueueTest, MultipleProducersAndConsumersDeliverEachItemOnce) {
   constexpr int producer_count = 4;
   constexpr int consumer_count = 4;
@@ -256,5 +244,3 @@ TEST(ConcurrentQueueTest, MultipleProducersAndConsumersDeliverEachItemOnce) {
   }
   EXPECT_TRUE(each_item_seen_once);
 }
-
-#endif // M1104_HAS_CXX17

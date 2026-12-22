@@ -45,18 +45,10 @@ struct MQError {
   std::string message;
   bool retryable;
 
-  /// 构造无错误状态。
   MQError();
-  /// 构造带上下文的统一错误。
-  /// @param code 稳定错误类别。
-  /// @param operation 失败操作名称。
-  /// @param message 面向调用方的错误说明。
-  /// @param backend 后端名称，可为空。
-  /// @param retryable 调用方是否可安全重试。
   MQError(ErrorCode code, const std::string &operation,
           const std::string &message,
           const std::string &backend = std::string(), bool retryable = false);
-  /// @return true 表示没有错误。
   bool empty() const;
 };
 
@@ -65,11 +57,8 @@ struct MQError {
 /// 新 Bridge 优先返回 OperationResult/SendResult；兼容入口使用本类型抛出 MQError。
 class MQException : public std::exception {
 public:
-  /// @param error 要保存的统一错误副本。
   explicit MQException(const MQError &error);
-  /// @return 构造期间持久化的错误文本，生命周期与异常对象一致。
   const char *what() const noexcept override;
-  /// @return 保存的统一错误只读引用。
   const MQError &error() const;
 
 private:
@@ -81,10 +70,7 @@ private:
 struct OperationResult {
   bool ok;
   MQError error;
-  /// @return 成功结果。
   static OperationResult success();
-  /// @param error 失败原因。
-  /// @return 失败结果副本。
   static OperationResult failure(const MQError &error);
 };
 
@@ -96,19 +82,10 @@ struct SendResult {
   bool has_partition;
   std::int32_t partition;
   MQError error;
-  /// @param message_id 后端消息标识，可为空。
-  /// @return 不含 partition 的成功结果。
   static SendResult success(const std::string &message_id = std::string());
-  /// @param message_id 后端消息标识。
-  /// @param partition 实际写入分区。
-  /// @return 含 partition 的成功结果。
   static SendResult success(const std::string &message_id,
                             std::int32_t partition);
-  /// @param error 统一错误。
-  /// @return 失败结果。
   static SendResult failure(const MQError &error);
-  /// @param error 兼容调用方传入的错误文本。
-  /// @return ErrorCode::Backend 失败结果。
   static SendResult failure(const std::string &error);
 };
 
@@ -133,7 +110,6 @@ struct Message {
   std::int32_t partition;
   std::string message_id;
 
-  /// 构造无分区消息。
   Message();
 };
 
@@ -153,14 +129,9 @@ enum class ConsumeAction { LeaveUnacked, Acknowledge, NegativeAcknowledge };
 struct HandlerResult {
   ConsumeAction action;
   MQError error;
-  /// @return 确认消息处理成功。
   static HandlerResult acknowledge();
-  /// @return 否认消息并请求后端重投或重新分配。
   static HandlerResult negative_acknowledge();
-  /// @return 不执行确认操作。
   static HandlerResult leave_unacked();
-  /// @param error handler 失败原因；Bridge 会执行 negative acknowledge。
-  /// @return 失败结果。
   static HandlerResult failure(const MQError &error);
 };
 
@@ -177,9 +148,7 @@ enum class SubscriptionType { Shared, Exclusive, Failover, KeyShared };
 /// 后端专属配置的多态基类。
 class BackendConfig {
 public:
-  /// 虚析构确保通过基类智能指针释放具体配置。
   virtual ~BackendConfig() {}
-  /// @return 具体后端类型。
   virtual BackendType backend_type() const = 0;
 };
 
@@ -188,7 +157,6 @@ struct ProducerConfig {
   TopicAddress topic;
   bool batching_enabled;
   std::shared_ptr<const BackendConfig> backend;
-  /// 默认启用批处理。
   ProducerConfig();
 };
 
@@ -198,34 +166,19 @@ struct ConsumerConfig {
   std::string subscription;
   SubscriptionType subscription_type;
   std::shared_ptr<const BackendConfig> backend;
-  /// 默认使用 Shared 订阅。
   ConsumerConfig();
 };
 
-/// 把字符串复制为 Record 字节数组。
-/// @param value 输入字符串。
-/// @return 独立拥有存储的 Record。
 Record make_record(const std::string &value);
-/// 把 Record 字节转换为字符串副本。
-/// @param record 输入记录。
-/// @return 字符串副本。
 std::string record_to_string(const Record &record);
-/// 构造 Kafka topic；所有部分为空时抛 MQException。
 std::string build_kafka_topic(const TopicAddress &topic);
-/// 构造 persistent://tenant/namespace/topic；字段缺失时抛 MQException。
 std::string build_pulsar_topic(const TopicAddress &topic);
-/// Kafka topic 构造兼容重载。
 std::string build_kafka_topic(const std::string &tenant,
                               const std::string &namespace_name,
                               const std::string &topic);
-/// Pulsar topic 构造兼容重载。
 std::string build_pulsar_topic(const std::string &tenant,
                                const std::string &namespace_name,
                                const std::string &topic);
-/// 把当前捕获中的异常转换为 MQError；必须在 catch 路径中调用。
-/// @param operation 失败操作名称。
-/// @param backend 后端名称。
-/// @return 统一错误。
 MQError exception_error(const std::string &operation,
                         const std::string &backend);
 

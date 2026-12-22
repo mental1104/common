@@ -33,22 +33,16 @@ std::atomic<bool> runtime_claimed{false};
 /// 只绑定、不 listen；在 SDK 全部绑定完成前持有端口，不接收业务连接。
 class ListenerReservation {
 public:
-    /// 创建独占管理的 IPv4/IPv6 套接字；失败由公共启动边界捕获。
-    /// @param family SDK 已解析地址的地址族。
     explicit ListenerReservation(int family)
         : fd_(::socket(family, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
         if (this->fd_ < 0)
             throw std::runtime_error("cannot reserve listener socket");
     }
 
-    /// 释放预留；SDK 已绑定的监听套接字拥有独立生命周期。
     ~ListenerReservation() { ::close(this->fd_); }
     ListenerReservation(const ListenerReservation &) = delete;
     ListenerReservation &operator=(const ListenerReservation &) = delete;
 
-    /// 允许 SDK 共享绑定，并让内核分配实际端口，失败抛 runtime_error。
-    /// @param address 端口为零的 SDK 地址，只读借用。
-    /// @return 预留成功的实际端口；在本对象销毁前不会出现释放再绑定的空窗。
     std::uint16_t bind(const trantor::InetAddress &address) {
         const int enabled = 1;
         if (::setsockopt(this->fd_, SOL_SOCKET, SO_REUSEPORT, &enabled,
@@ -83,7 +77,6 @@ struct Runtime {
 /// 管理 SDK 强制创建的上传缓存目录，不在应用工作目录留下 uploads 树。
 class UploadWorkspace {
 public:
-    /// 在系统临时目录原子创建本实例独占的缓存目录，失败通过异常报告。
     UploadWorkspace() {
         const auto prefix =
             "mental1104-web-" +
@@ -100,7 +93,6 @@ public:
         throw std::runtime_error("cannot create web upload workspace");
     }
 
-    /// SDK 线程退出后删除自己创建的缓存目录，清理失败不传播异常。
     ~UploadWorkspace() noexcept {
         try {
             std::error_code ignored;
@@ -113,17 +105,12 @@ public:
     UploadWorkspace(const UploadWorkspace &) = delete;
     UploadWorkspace &operator=(const UploadWorkspace &) = delete;
 
-    /// 返回 SDK 运行期间有效的缓存目录，不转移所有权。
-    /// @return 只读路径借用，生命周期与当前对象一致。
     const std::filesystem::path &path() const { return this->path_; }
 
 private:
     std::filesystem::path path_;
 };
 
-/// 转换受支持的方法；无效枚举属于调用方配置错误。
-/// @param method 公共方法值。
-/// @return 对应的 SDK 方法；无效值抛 invalid_argument。
 drogon::HttpMethod native_method(Method method) {
     switch (method) {
         case Method::Get:
@@ -144,9 +131,6 @@ drogon::HttpMethod native_method(Method method) {
     throw std::invalid_argument("invalid HTTP method");
 }
 
-/// 从 SDK 请求复制独立快照，避免异步调用持有后端借用视图。
-/// @param request 当前有效的后端请求，不转移所有权。
-/// @return 可独立保存的请求值；不支持的 SDK 方法抛 invalid_argument。
 Request snapshot(const drogon::HttpRequestPtr &request) {
     Request result;
     switch (request->method()) {
@@ -184,18 +168,12 @@ Request snapshot(const drogon::HttpRequestPtr &request) {
     return result;
 }
 
-/// 构造不会泄漏业务异常细节的固定错误响应。
-/// @param status 最终 HTTP 状态。
-/// @return 独立后端响应，无业务异常文本。
 drogon::HttpResponsePtr error_response(Status status) {
     auto result = drogon::HttpResponse::newHttpResponse();
     result->setStatusCode(static_cast<drogon::HttpStatusCode>(status));
     return result;
 }
 
-/// 尽力交付错误响应，连兜底构造或 SDK 回调失败也不穿透网络边界。
-/// @param callback SDK 提交入口，只在本次调用期间借用。
-/// @param status 要交付的状态。
 void send_error(
     const std::function<void(const drogon::HttpResponsePtr &)> &callback,
     Status status) noexcept {
@@ -205,8 +183,6 @@ void send_error(
     }
 }
 
-/// 尽力关闭异常连接，避免清理动作本身的异常逃出 SDK 回调。
-/// @param connection SDK 拥有的连接，不保存额外引用。
 void close_connection(
     const drogon::WebSocketConnectionPtr &connection) noexcept {
     try {
@@ -215,9 +191,6 @@ void close_connection(
     }
 }
 
-/// 将字面路由转换为锚定正则，防止 SDK 将花括号等解释成路由参数。
-/// @param path 已校验的字面路径。
-/// @return 仅匹配该路径的正则表达式。
 std::string literal_pattern(const std::string &path) {
     std::string result = "^";
     for (const char value : path) {
@@ -229,11 +202,6 @@ std::string literal_pattern(const std::string &path) {
     return result + "$";
 }
 
-/// 构造单段文件响应，无法满足时交付带实体总长度的 416。
-/// @param file 已校验名称且已取得文件大小的下载描述。
-/// @param size 文件总字节数。
-/// @param range 不含 bytes= 的单段范围文本。
-/// @return SDK 范围响应，保留 SDK 打开文件时产生的错误状态。
 drogon::HttpResponsePtr ranged_file_response(
     const FileBody &file, std::size_t size, const std::string &range) {
     const auto selected = parse_range(range, size);
@@ -246,10 +214,6 @@ drogon::HttpResponsePtr ranged_file_response(
         selected->offset, selected->length, true, file.download_name);
 }
 
-/// 构造完整文件响应，仅在 SDK 成功打开文件时应用业务状态。
-/// @param file 已校验的文件描述。
-/// @param status 应用指定的响应状态。
-/// @return 独立文件响应，不把 SDK 文件错误覆盖为业务成功状态。
 drogon::HttpResponsePtr full_file_response(
     const FileBody &file, Status status) {
     auto result = drogon::HttpResponse::newFileResponse(
@@ -260,12 +224,6 @@ drogon::HttpResponsePtr full_file_response(
     return result;
 }
 
-/// 校验下载描述并选择完整或范围文件响应。
-/// @param file 只读文件描述，非法下载名称抛 invalid_argument。
-/// @param status 应用响应状态。
-/// @param request 只读取范围请求所需的元信息。
-/// @return 文件不存在或大小无法表示时为空，由转换入口直接回复
-/// 404；否则交付文件响应。
 drogon::HttpResponsePtr file_response(
     const FileBody &file, Status status, const Request &request) {
     const auto size = response_file_size(file);
@@ -277,10 +235,6 @@ drogon::HttpResponsePtr file_response(
     return result;
 }
 
-/// 按响应体类型分派转换，文件处理与内存响应构造彼此独立。
-/// @param response 借用可移动的业务响应，仅移出内存响应体。
-/// @param request 只读请求元信息，供文件范围处理使用。
-/// @return 独立 SDK 响应，尚未附加应用响应头；文件预检查失败时为空。
 drogon::HttpResponsePtr response_body(
     Response &response, const Request &request) {
     if (const auto *file = std::get_if<FileBody>(&response.body)) {
@@ -292,9 +246,6 @@ drogon::HttpResponsePtr response_body(
     return result;
 }
 
-/// 将已校验并规范化的业务头写入 SDK 响应。
-/// @param result 借用并修改的 SDK 响应，不转移指针所有权。
-/// @param headers response_headers 已校验的只读字段。
 void apply_response_headers(
     drogon::HttpResponse &result, const std::vector<Header> &headers) {
     for (const auto &field : headers) {
@@ -306,10 +257,6 @@ void apply_response_headers(
     }
 }
 
-/// 转换业务响应：检查状态与响应头、构造响应体、附加业务头。
-/// @param response 接管响应内容。
-/// @param request 只读请求快照。
-/// @return 独立 SDK 响应；内部异常由响应提交或握手边界捕获，不进入业务层。
 drogon::HttpResponsePtr native_response(
     Response response, const Request &request) {
     if (!is_valid_response_status(response.status)) {
@@ -331,17 +278,12 @@ struct ReplyState {
     Request metadata;
     std::function<void(const drogon::HttpResponsePtr &)> callback;
 
-    /// 捕获回调参数并保存共享停止状态。
-    /// @param owner 不拥有 Server 的运行状态。
-    /// @param request 只保存方法和 Range 等头部，不保留大请求体。
-    /// @param send SDK 的响应提交回调，接管其副本。
     ReplyState(std::shared_ptr<Runtime> owner, Request request,
         std::function<void(const drogon::HttpResponsePtr &)> send)
         : runtime(std::move(owner)),
           metadata(std::move(request)),
           callback(std::move(send)) {}
 
-    /// 最后引用释放时确保遗漏响应不会永久占用连接；清理不向外抛异常。
     ~ReplyState() {
         if (!this->submitted.exchange(true) &&
             !this->runtime->stopping.load()) {
@@ -352,9 +294,6 @@ struct ReplyState {
         }
     }
 
-    /// 至多接受一次应用响应，非法响应和转换异常统一变为 500。
-    /// @param response 接管应用响应。
-    /// @return 首次且服务未停止时为 true，重复提交或停止后为 false。
     bool submit(Response response) noexcept try {
         if (this->submitted.exchange(true) || this->runtime->stopping.load())
             return false;
@@ -372,11 +311,6 @@ struct ReplyState {
     }
 };
 
-/// 将 HTTP 处理函数绑定到一次性提交状态，不让业务感知 SDK 请求或回调。
-/// @param handler 应用回调，借用期间不得修改其函数包装器。
-/// @param runtime 跨异步提交共享的运行状态。
-/// @param request 当前后端请求。
-/// @param callback 后端响应提交回调，接管副本。
 void dispatch(const HttpHandler &handler,
     const std::shared_ptr<Runtime> &runtime,
     const drogon::HttpRequestPtr &request,
@@ -408,19 +342,12 @@ void dispatch(const HttpHandler &handler,
 /// SDK 连接的弱引用适配器，互斥保护关闭顺序，不构成连接与上下文的循环所有权。
 class DrogonSession final : public WebSocketSession {
 public:
-    /// 保存弱连接及共享运行状态，不阻止后端释放连接。
-    /// @param connection 后端管理的连接。
-    /// @param runtime 共享停止标志。
-    /// @param limit 单条消息上限，单位字节。
     DrogonSession(const drogon::WebSocketConnectionPtr &connection,
         std::shared_ptr<Runtime> runtime, std::size_t limit)
         : connection_(connection),
           runtime_(std::move(runtime)),
           limit_(limit) {}
 
-    /// 按连接顺序发送；Accepted 仅表示 SDK 已接受，不承诺缓冲区已排空。
-    /// @param message 只读完整消息。
-    /// @return 关闭、超限或已接受。
     SendResult send(const Message &message) noexcept override try {
         std::lock_guard<std::mutex> lock(this->mutex_);
         const auto connection = this->connection_.lock();
@@ -438,7 +365,6 @@ public:
         return SendResult::Failed;
     }
 
-    /// 先阻止新发送，再交给后端完成正常关闭握手。
     void close() noexcept override try {
         std::lock_guard<std::mutex> lock(this->mutex_);
         if (this->closing_) return;
@@ -474,15 +400,9 @@ struct SocketContext {
 class HandshakeFilter final
     : public drogon::HttpFilter<HandshakeFilter, false> {
 public:
-    /// 共享启动后只读的路由表。
-    /// @param routes 不可变路由表，不包含服务对象引用。
     explicit HandshakeFilter(std::shared_ptr<const SocketRoutes> routes)
         : routes_(std::move(routes)) {}
 
-    /// 执行对应路由的鉴权，异常映射为 500，未配置鉴权时继续升级。
-    /// @param request 后端握手请求，只在回调期间借用。
-    /// @param reject 返回 HTTP 响应以拒绝升级。
-    /// @param accept 继续后端升级流程，只调用一次。
     void doFilter(const drogon::HttpRequestPtr &request,
         drogon::FilterCallback &&reject,
         drogon::FilterChainCallback &&accept) noexcept override {
@@ -515,22 +435,14 @@ private:
 class SocketController final
     : public drogon::WebSocketController<SocketController, false> {
 public:
-    /// 保存只读路由及共享停止标志。
-    /// @param routes 启动后不再修改的回调表。
-    /// @param runtime 共享运行状态。
-    /// @param limit 单条消息字节上限。
     SocketController(std::shared_ptr<const SocketRoutes> routes,
         std::shared_ptr<Runtime> runtime, std::size_t limit)
         : routes_(std::move(routes)),
           runtime_(std::move(runtime)),
           limit_(limit) {}
 
-    /// 路径由适配器显式注册，此钩子满足 SDK 的运行时控制器协议。
     static void initPathRouting() {}
 
-    /// 建立会话上下文后通知业务；异常关闭连接，禁止穿透 I/O 事件循环。
-    /// @param request 后端握手请求，不保存借用。
-    /// @param connection 后端管理的连接。
     void handleNewConnection(const drogon::HttpRequestPtr &request,
         const drogon::WebSocketConnectionPtr &connection) noexcept override {
         try {
@@ -551,10 +463,6 @@ public:
         }
     }
 
-    /// 将完整文本/二进制消息交给应用，控制帧保持由 SDK 管理。
-    /// @param connection 当前连接，借用其私有上下文。
-    /// @param data 接管完整消息字节。
-    /// @param type 后端消息类型。
     void handleNewMessage(const drogon::WebSocketConnectionPtr &connection,
         std::string &&data,
         const drogon::WebSocketMessageType &type) noexcept override {
@@ -575,8 +483,6 @@ public:
         }
     }
 
-    /// 通知业务连接已断开；应用清理异常不影响其他连接。
-    /// @param connection 已关闭连接，不延长其生命周期。
     void handleConnectionClosed(
         const drogon::WebSocketConnectionPtr &connection) noexcept override {
         try {
@@ -598,16 +504,11 @@ private:
 /// Drogon 仅实现 SDK 运行钩子，配置与生命周期约束由 Server 固定。
 class DrogonServer final : public Server {
 public:
-    /// 将公共配置校验交给基类。
-    /// @param options 只读启动配置，由基类复制保存。
     explicit DrogonServer(const ServerOptions &options) : Server(options) {}
 
-    /// 在派生类状态销毁前执行公共停止与等待流程。
     ~DrogonServer() override { this->shutdown(); }
 
 protected:
-    /// 配置 SDK 选项、路由和监听参数；实际绑定留给监听阶段。
-    /// @param configuration 基类拥有的冻结配置，仅在运行期间借用。
     void do_configure(const Configuration &configuration) override {
         this->claim_runtime();
         this->configure_options(configuration.options);
@@ -617,8 +518,6 @@ protected:
             configuration.options.max_websocket_message_bytes);
     }
 
-    /// SDK 只有阻塞 run 接口，因此内部启动 SDK 线程，等真实监听完成再返回。
-    /// @return 已绑定的监听地址；SDK 就绪前异常通过内部 future 传播。
     Endpoint do_listen() override {
         auto startup = std::make_shared<Startup>();
         auto ready = startup->ready.get_future();
@@ -659,14 +558,11 @@ protected:
         return endpoint;
     }
 
-    /// 等待已经启动的 SDK 事件循环退出；保持该阶段对基类的阻塞运行语义。
-    /// SDK 线程异常在 join 后重抛，交给基类统一保存。
     void do_run_event_loop() override {
         this->sdk_thread_.join();
         if (this->sdk_failure_) std::rethrow_exception(this->sdk_failure_);
     }
 
-    /// 清理部分配置或已启动的后端；基类在成功与失败路径均调用。
     void do_cleanup() noexcept override {
         this->runtime_->stopping.store(true);
         if (this->sdk_thread_.joinable()) {
@@ -679,14 +575,11 @@ protected:
 #endif
     }
 
-    /// 公共状态机保证就绪后只提交一次，不在此重复维护停止状态机。
     void do_request_stop() noexcept override {
         this->runtime_->stopping.store(true);
         this->stop_sdk();
     }
 
-    /// 查询 SDK I/O 线程标识，管理线程自身由基类判断。
-    /// @return 当前为 SDK 网络线程时返回 true。
     bool do_is_io_thread() const noexcept override try {
         return drogon::app().getLoop()->isInLoopThread() ||
                drogon::app().getCurrentThreadIndex() !=
@@ -697,10 +590,6 @@ protected:
     }
 
 private:
-    /// BeginningAdvice 只说明完成绑定，不能证明各监听线程已执行 listen。
-    /// 通过 SDK 主循环建立一次本地 TCP 连接，成功后才允许公共层发布就绪。
-    /// @param endpoint 已绑定地址；通配地址转换为同地址族的回环地址。
-    /// 连接不发送 HTTP 或 TLS 数据，不调用业务 handler；五秒未就绪则启动失败。
     static void wait_for_listener(const Endpoint &endpoint) {
         auto address = endpoint.address;
         if (address == "0.0.0.0") address = "127.0.0.1";
@@ -737,16 +626,12 @@ private:
         ready.get();
     }
 
-    /// 占用进程内唯一 SDK 运行机会；重复配置抛 logic_error，失败后也不重试。
     static void claim_runtime() {
         if (runtime_claimed.exchange(true))
             throw std::logic_error(
                 "Drogon runtime can only start once per process");
     }
 
-    /// 创建上传工作区并应用线程、请求大小和空闲超时等 SDK 选项。
-    /// @param options 基类已校验的只读选项；SDK 数值范围不兼容时抛
-    /// invalid_argument。
     void configure_options(const ServerOptions &options) {
         // 公共配置保留 chrono 单位；SDK 边界显式转换，兼容仅接收 size_t
         // 的头文件。 基类已拒绝负数，这里避免较窄 size_t 平台发生截断。
@@ -768,9 +653,6 @@ private:
             .setFileTypes({});
     }
 
-    /// 注册唯一公共地址；Linux 临时端口先预留，实际监听仍由 SDK 完成。
-    /// @param listener 只读地址、端口及可选 TLS 配置；SDK 缺少 TLS 时抛
-    /// runtime_error。
     void configure_listener(const Listener &listener) {
         auto &app = drogon::app();
         if (listener.tls && !app.supportSSL())
@@ -793,8 +675,6 @@ private:
             listener.tls ? listener.tls->private_key.string() : "");
     }
 
-    /// 将冻结的 HTTP 路由逐条转换为 SDK 注册结果。
-    /// @param routes 基类拥有的只读路由集合；SDK 回调保存所需字段的副本。
     void register_http_routes(const std::vector<HttpRoute> &routes) {
         auto &app = drogon::app();
         for (const auto &route : routes) {
@@ -824,9 +704,6 @@ private:
         }
     }
 
-    /// 共享路由快照给握手鉴权和消息控制器，再注册各 WebSocket 路径。
-    /// @param routes 基类拥有的只读路由集合；为空时不安装过滤器或控制器。
-    /// @param message_limit 单条完整消息的字节上限。
     void register_websocket_routes(
         const std::vector<WebSocketRoute> &routes, std::size_t message_limit) {
         if (routes.empty()) return;
@@ -850,8 +727,6 @@ private:
         bool announced{false};
     };
 
-    /// 驱动不可拆分的 Drogon run，将 SDK 启动及运行异常跨线程传递。
-    /// @param startup 内部共享启动结果，SDK 回调只在本线程运行期间执行。
     void run_sdk(const std::shared_ptr<Startup> &startup) noexcept {
         try {
             drogon::app().run();
@@ -866,7 +741,6 @@ private:
         this->runtime_->stopping.store(true);
     }
 
-    /// 正常停止与异常清理共用一次 SDK 退出提交，防止 SDK 重复清理监听器。
     void stop_sdk() noexcept try {
         if (this->runtime_->sdk_running.load() &&
             !this->runtime_->quit_submitted.exchange(true))

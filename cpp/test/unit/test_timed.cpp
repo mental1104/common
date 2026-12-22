@@ -16,15 +16,12 @@
 /// Timed 行为测试共享的框架入口，无额外准备或清理状态。
 class TimedTest : public ::testing::Test {};
 
-// 一个简单的函数：用于返回一个加法结果
 int add(int a, int b) { return a + b; }
 
-// 一个简单的函数：用于测试 void 返回值
 void dummy_task(int delay_ms) {
   std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
 }
 
-/// 最小完整用法：包装函数，读取返回值及观察者提供的原始秒级耗时。
 TEST_F(TimedTest, MinimalCompleteUsage) {
     // 第三参替代默认控制台观察者；需保留事件时复制值，不保存回调引用。
     std::vector<mental1104::TimedEvent> events;
@@ -43,7 +40,6 @@ TEST_F(TimedTest, MinimalCompleteUsage) {
     EXPECT_GE(elapsed.count(), 0.0);  // count() 的单位是秒，不设置耗时上限。
 }
 
-/// void 包装器通过实际副作用验证执行，无需人为等待。
 TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
     int calls = 0;
     /// 递增外部计数，调用方保证计数器在包装器使用期间存活。
@@ -55,7 +51,6 @@ TEST_F(TimedTest, VoidFunctionExecutesCorrectly) {
     EXPECT_EQ(calls, 2);
 }
 
-/// 直接采集原始秒级耗时，验证计时覆盖实际等待且结果非负。
 TEST_F(TimedTest, MeasuresExecutionTime) {
     std::vector<mental1104::TimedEvent> events;
     /// @param event 同步事件，复制后用于校验名称、顺序和原始耗时。
@@ -73,7 +68,6 @@ TEST_F(TimedTest, MeasuresExecutionTime) {
     EXPECT_GE(seconds, 0.05);
 }
 
-// 测试多线程场景
 TEST_F(TimedTest, ThreadSafetyTest) {
     auto timed_add = mental1104::make_timed(
         add, mental1104::make_console_timed_observer("ThreadSafeAdd"));
@@ -88,7 +82,6 @@ TEST_F(TimedTest, ThreadSafetyTest) {
 /// 通过同一组原始名称验证两种偏特化的完整输出格式。
 class TimedOutputTest : public ::testing::TestWithParam<std::string> {};
 
-/// 验证返回值包装器保留结果，并且退出消息使用单个分隔空格。
 TEST_P(TimedOutputTest, ValueFunctionOutputFormat) {
     const std::string &name = GetParam();
     auto timed_add = mental1104::make_timed(
@@ -107,7 +100,6 @@ TEST_P(TimedOutputTest, ValueFunctionOutputFormat) {
         << output;
 }
 
-/// 验证 void 包装器与返回值包装器使用相同的退出消息格式。
 TEST_P(TimedOutputTest, VoidFunctionOutputFormat) {
     const std::string &name = GetParam();
     auto timed_dummy = mental1104::make_timed(
@@ -128,7 +120,6 @@ TEST_P(TimedOutputTest, VoidFunctionOutputFormat) {
 INSTANTIATE_TEST_SUITE_P(EmptyAndNamed, TimedOutputTest,
     ::testing::Values(std::string(), std::string("NamedFunction")));
 
-/// 验证两种包装器均能按值接收独占指针，调用后原指针失去所有权。
 TEST_F(TimedTest, ForwardsMoveOnlyValue) {
     /// 读取转入的独占资源。
     /// @param value 非空独占指针，按值接收所有权。
@@ -150,7 +141,6 @@ TEST_F(TimedTest, ForwardsMoveOnlyValue) {
     EXPECT_EQ(void_value, nullptr);
 }
 
-/// 验证两种包装器保留左值引用，修改直接作用于原始对象。
 TEST_F(TimedTest, ForwardsMutableLvalueReference) {
   /// 递增调用方对象并返回修改后的值。
   /// @param value 调用期间有效的可写整数引用。
@@ -169,7 +159,6 @@ TEST_F(TimedTest, ForwardsMutableLvalueReference) {
   EXPECT_EQ(value, 12);
 }
 
-/// 验证两种包装器按 const 左值引用访问原对象，不产生参数副本。
 TEST_F(TimedTest, ForwardsConstLvalueReference) {
   /// 返回借用对象的地址以核对身份。
   /// @param value 调用期间有效的只读整数引用。
@@ -191,7 +180,6 @@ TEST_F(TimedTest, ForwardsConstLvalueReference) {
   timed_void(value, &value);
 }
 
-/// 验证两种包装器保留右值引用，修改仍作用于传入的原始字符串。
 TEST_F(TimedTest, ForwardsRvalueReference) {
   /// 在借用字符串末尾追加字符。
   /// @param value 调用期间有效的字符串右值引用，会修改原对象。
@@ -221,29 +209,19 @@ struct TimedCountingFunctor {
     int *moves;
     int total;
 
-    /// 建立计数观测，借用计数器直至全部目标副本销毁。
-    /// @param copies 复制计数器，将由复制构造递增。
-    /// @param moves 移动计数器，将由移动构造递增。
     TimedCountingFunctor(int &copies, int &moves)
         : copies(&copies), moves(&moves), total(0) {}
 
-    /// 复制独立累计状态并记录一次复制。
-    /// @param other 有效的源对象，计数器仍由调用方拥有。
     TimedCountingFunctor(const TimedCountingFunctor &other)
         : copies(other.copies), moves(other.moves), total(other.total) {
         ++*this->copies;
     }
 
-    /// 转入累计状态并记录一次移动。
-    /// @param other 有效的源对象，计数器仍由调用方拥有。
     TimedCountingFunctor(TimedCountingFunctor &&other) noexcept
         : copies(other.copies), moves(other.moves), total(other.total) {
         ++*this->moves;
     }
 
-    /// 累加输入以观测目标状态保持。
-    /// @param value 本次增加的整数。
-    /// @return 当前累计值。
     int operator()(int value) {
         this->total += value;
         return this->total;
@@ -254,10 +232,7 @@ struct TimedCountingFunctor {
 struct TimedVoidFunctor {
     int total;
     int *observed;
-    /// @param observed 用于接收累计结果，须比包装器及其副本存活更久。
     explicit TimedVoidFunctor(int &observed) : total(0), observed(&observed) {}
-    /// 累计输入并写入外部观测对象。
-    /// @param value 本次增加的整数。
     void operator()(int value) {
         this->total += value;
         *this->observed = this->total;
@@ -266,45 +241,30 @@ struct TimedVoidFunctor {
 
 /// 重载调用运算符的对象必须通过显式签名入口选择适配方式。
 struct TimedOverloadedFunctor {
-    /// @param value 输入整数。
-    /// @return 增加一后的整数。
     int operator()(int value) const { return value + 1; }
-    /// @param value 要修改的原始整数。
-    /// @param increment 增量。
     void operator()(int &value, int increment) const { value += increment; }
 };
 
 /// 独占资源使目标本身不可复制，必须被新入口拒绝。
 struct TimedMoveOnlyFunctor {
     std::unique_ptr<int> state;
-    /// @param value 输入整数。
-    /// @return 输入值；无需访问用于约束复制能力的独占资源。
     int operator()(int value) const { return value; }
 };
 
-/// 编译期探测显式入口是否参与重载，无需实例化函数体。
-/// @return 合法适配返回 true_type。
 template <typename Signature, typename F>
 auto can_make_timed(
     int) -> decltype(mental1104::make_timed<Signature>(std::declval<F>()),
              std::true_type());
-/// 不匹配显式入口时的探测回退。
-/// @return 非法适配返回 false_type。
 template <typename Signature, typename F>
 std::false_type can_make_timed(...);
 
-/// 探测自动入口是否可推导唯一签名。
-/// @return 合法适配返回 true_type。
 template <typename F>
 auto can_deduce_timed(
     int) -> decltype(mental1104::make_timed(std::declval<F>()),
              std::true_type());
-/// 无唯一调用签名或目标不满足存储约束时的回退。
-/// @return 无法推导返回 false_type。
 template <typename F>
 std::false_type can_deduce_timed(...);
 
-/// 新入口的约束应拒绝不可复制目标、不兼容签名和非函数签名。
 TEST_F(TimedTest, CallableConstraints) {
     static_assert(
         !decltype(can_make_timed<int(int), TimedMoveOnlyFunctor>(0))::value,
@@ -331,7 +291,6 @@ TEST_F(TimedTest, CallableConstraints) {
         "Bind objects require an explicit signature");
 }
 
-/// 直接传入无捕获 Lambda，并验证 void 和非 void 的自动推导。
 TEST_F(TimedTest, DeducesCapturelessLambdas) {
     /// @param value 输入整数。
     /// @return 输入增加一后的值。
@@ -348,7 +307,6 @@ TEST_F(TimedTest, DeducesCapturelessLambdas) {
         "The lambda signature must be deduced");
 }
 
-/// 可修改捕获状态在调用间保持；包装器复制后拥有独立的值状态。
 TEST_F(TimedTest, CopiesCapturedState) {
     int initial = 0;
     /// @param step 累加量。
@@ -380,7 +338,6 @@ TEST_F(TimedTest, CopiesCapturedState) {
     EXPECT_EQ(observed, 6);
 }
 
-/// 左值目标只复制一次，右值直接转入 std::function，不引入额外目标复制。
 TEST_F(TimedTest, PreservesFunctorStateAndAvoidsExtraCopies) {
     int copies = 0;
     int moves = 0;
@@ -402,7 +359,6 @@ TEST_F(TimedTest, PreservesFunctorStateAndAvoidsExtraCopies) {
     EXPECT_EQ(moved(7), 7);
 }
 
-/// void 仿函数也能自动推导，复制包装器后的值状态互相独立。
 TEST_F(TimedTest, CopiesVoidFunctorState) {
     int observed = 0;
     TimedVoidFunctor source(observed);
@@ -417,7 +373,6 @@ TEST_F(TimedTest, CopiesVoidFunctorState) {
     EXPECT_EQ(source.total, 0);
 }
 
-/// std::function 自动推导，std::bind 显式指定签名，两种返回类型均可用。
 TEST_F(TimedTest, AdaptsFunctionAndBindObjects) {
     std::function<int(int, int)> value_function = add;
     std::function<void(int)> void_function = dummy_task;
@@ -436,7 +391,6 @@ TEST_F(TimedTest, AdaptsFunctionAndBindObjects) {
     EXPECT_EQ(observed, 6);
 }
 
-/// 原函数/函数指针、显式返回类型、显式完整签名入口均保持可选择。
 TEST_F(TimedTest, SelectsFactoryOverloads) {
     auto typed_return = mental1104::make_timed<int>(add);
     // 指针入口允许显式指定返回类型及全部参数，void 专用入口指定参数包。
@@ -463,7 +417,6 @@ TEST_F(TimedTest, SelectsFactoryOverloads) {
     EXPECT_EQ(target, 7);
 }
 
-/// 空目标延续 std::function 的异常语义，计时器只输出进入消息。
 TEST_F(TimedTest, EmptyCallablesThrowWithoutExitMessage) {
     std::function<int(int)> empty_value;
     std::function<void(int)> empty_void;
@@ -495,7 +448,6 @@ TEST_F(TimedTest, EmptyCallablesThrowWithoutExitMessage) {
         "NullVoidExplicit\n");
 }
 
-/// 新工厂保持参数转发，并让目标异常原样穿过两种包装器。
 TEST_F(TimedTest, GenericFactoriesForwardArgumentsAndExceptions) {
     int offset = 2;
     /// @param value 按值接收非空独占资源。
@@ -527,7 +479,6 @@ TEST_F(TimedTest, GenericFactoriesForwardArgumentsAndExceptions) {
     EXPECT_EQ(output, "Entering ThrowsValue\nEntering ThrowsVoid\n");
 }
 
-/// 新入口同样保留可写左值、只读左值和右值引用的身份及副作用。
 TEST_F(TimedTest, GenericFactoriesPreserveReferenceCategories) {
     const int increment = 3;
     int target = 2;
@@ -576,11 +527,9 @@ struct TimedReturnDerived : TimedReturnBase {};
 /// 用户定义转换可以返回稳定引用，但无法仅凭可转换性证明其通用安全性。
 struct TimedReferenceProxy {
     int *value;
-    /// @return 借用原整数的引用，不转移所有权。
     operator int &() const { return *this->value; }
 };
 
-/// 普通值保持原返回语义，move-only 值将所有权传回调用方。
 TEST_F(TimedTest, ReturnsValuesAndMoveOnlyValues) {
     /// @return 新的字符串值，所有权属于调用方。
     auto value =
@@ -598,7 +547,6 @@ TEST_F(TimedTest, ReturnsValuesAndMoveOnlyValues) {
     EXPECT_NE(result.get(), &target);
 }
 
-/// 返回的左值引用保持对象身份，允许通过可写引用修改原对象。
 TEST_F(TimedTest, ReturnsLvalueAndConstLvalueReferences) {
     int target = 11;
     /// @return 借用 target 的可写引用，target 必须比调用结果存活更久。
@@ -620,7 +568,6 @@ TEST_F(TimedTest, ReturnsLvalueAndConstLvalueReferences) {
     EXPECT_EQ(&added_const(), &target);
 }
 
-/// 具名右值引用在低版本 C++ 下也能保持返回类别和原对象身份。
 TEST_F(TimedTest, ReturnsRvalueReferences) {
     std::string target = "original";
     /// @return 借用 target 的右值引用，不移动对象也不延长其生命周期。
@@ -636,7 +583,6 @@ TEST_F(TimedTest, ReturnsRvalueReferences) {
     EXPECT_EQ(&explicit_result, &target);
 }
 
-/// 安全的派生到基类、加 const 及右值引用转换保留基类子对象身份。
 TEST_F(TimedTest, PreservesSafeReferenceConversions) {
     TimedReturnDerived target;
     target.value = 31;
@@ -663,7 +609,6 @@ TEST_F(TimedTest, PreservesSafeReferenceConversions) {
     EXPECT_EQ(&result, static_cast<TimedReturnBase *>(&target));
 }
 
-/// 显式引用签名不得把按值结果或转换生成的临时对象伪装成持久引用。
 TEST_F(TimedTest, RejectsUnsafeReferenceReturnAdaptations) {
     using Value = int (*)();
     using Lvalue = int &(*)();
@@ -698,7 +643,6 @@ TEST_F(TimedTest, RejectsUnsafeReferenceReturnAdaptations) {
     EXPECT_TRUE((decltype(can_make_timed<int(), Value>(0))::value));
 }
 
-/// 引用返回目标抛出的异常继续传播，失败时只输出进入消息。
 TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
     /// @return 不返回引用，始终抛出目标异常。
     auto lvalue = mental1104::make_timed(
@@ -713,7 +657,6 @@ TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
     EXPECT_EQ(output, "Entering LvalueFailure\nEntering RvalueFailure\n");
 }
 
-/// 所有工厂入口都能选择实例观察者，显式空回调完全禁用通知。
 TEST_F(TimedTest, ObserverSelectionAndDisabledNotifications) {
     std::vector<mental1104::TimedEvent> events;
     /// @param event 当前借用事件，保存独立快照。
@@ -743,7 +686,6 @@ TEST_F(TimedTest, ObserverSelectionAndDisabledNotifications) {
     ASSERT_EQ(events.size(), 8u);
 }
 
-/// 控制台策略拥有名称副本，原名称变更及包装器复制不丢失显示上下文。
 TEST_F(TimedTest, ConsoleObserverOwnsName) {
     std::string name = "OwnedName";
     auto observer = mental1104::make_console_timed_observer(name);
@@ -760,7 +702,6 @@ TEST_F(TimedTest, ConsoleObserverOwnsName) {
     EXPECT_TRUE(std::regex_match(output, std::regex(call + call))) << output;
 }
 
-/// 自定义观察者通过捕获拥有名称和业务上下文，不依赖计时事件承载元数据。
 TEST_F(TimedTest, CustomObserverOwnsBusinessContext) {
     std::vector<std::string> contexts;
     std::vector<mental1104::TimedEvent> events;
@@ -783,7 +724,6 @@ TEST_F(TimedTest, CustomObserverOwnsBusinessContext) {
     EXPECT_GE(events[1].duration.count(), 0.0);
 }
 
-/// 观察者可抛任意异常，正常结果、引用身份和目标异常仍由目标决定。
 TEST_F(TimedTest, ObserverExceptionsAreBestEffort) {
     int notifications = 0;
     /// @param event 当前事件；Enter/Exit 都模拟观测失败。
@@ -819,7 +759,6 @@ TEST_F(TimedTest, ObserverExceptionsAreBestEffort) {
     EXPECT_EQ(notifications, 9);  // 目标失败后不发送 Exit。
 }
 
-/// 观察者按实例复制；值捕获状态独立，显式引用捕获仍共享观测容器。
 TEST_F(TimedTest, CopiesObserverStatePerInstance) {
     std::vector<int> seen;
     int sequence = 0;
@@ -836,7 +775,6 @@ TEST_F(TimedTest, CopiesObserverStatePerInstance) {
     EXPECT_EQ(seen, (std::vector<int>{1, 2, 3, 4, 3, 4}));
 }
 
-/// 用壁钟总耗时减去原始目标耗时，确认同步观察者开销位于计时区间外。
 TEST_F(TimedTest, ObserverTimeIsExcluded) {
     std::chrono::duration<double> observer_time(0);
     std::chrono::duration<double> measured(0);
@@ -874,7 +812,6 @@ class TimedCoutGuard {
     std::ios::iostate exceptions = std::cout.exceptions();
 
 public:
-    /// 在退出作用域时恢复 cout，避免测试之间泄漏流状态。
     ~TimedCoutGuard() {
         std::cout.exceptions(std::ios::goodbit);
         std::cout.rdbuf(this->buffer);
@@ -890,15 +827,11 @@ public:
 /// 模拟控制台底层写入异常。
 class TimedFailingBuffer : public std::streambuf {
 protected:
-    /// @param data 不读取的消息缓冲区。
-    /// @param size 不读取的消息长度。
-    /// @return 不返回，模拟底层写入异常。
     std::streamsize xsputn(const char *, std::streamsize) override {
         throw std::runtime_error("output failure");
     }
 };
 
-/// 默认控制台观察者独立格式化，保留调用方的 cout 格式状态。
 TEST_F(TimedTest, DefaultObserverPreservesStreamFormatting) {
     TimedCoutGuard restore;
     std::cout.setf(std::ios::scientific, std::ios::floatfield);
@@ -920,7 +853,6 @@ TEST_F(TimedTest, DefaultObserverPreservesStreamFormatting) {
                            "[0-9]+\\.[0-9]{10} seconds\n")));
 }
 
-/// 底层输出异常也不能改变目标的返回值或原始异常。
 TEST_F(TimedTest, ConsoleOutputExceptionsAreIsolated) {
     TimedFailingBuffer failing;
     TimedCoutGuard restore;
@@ -935,7 +867,6 @@ TEST_F(TimedTest, ConsoleOutputExceptionsAreIsolated) {
     EXPECT_THROW(target_failure(), std::logic_error);
 }
 
-/// 多线程消息可交错排序，但同一条 Enter/Exit 消息必须完整。
 TEST_F(TimedTest, ConsoleMessagesRemainCompleteAcrossThreads) {
     testing::internal::CaptureStdout();
     std::vector<std::thread> workers;
@@ -977,7 +908,6 @@ TEST_F(TimedTest, ConsoleMessagesRemainCompleteAcrossThreads) {
     }
 }
 
-/// 用户观察者可同步触发默认控制台观察者，不会被模块输出锁阻塞。
 TEST_F(TimedTest, ObserverCanReenterConsole) {
     auto inner = mental1104::make_timed(
         dummy_task, mental1104::make_console_timed_observer("Inner"));
@@ -996,7 +926,6 @@ TEST_F(TimedTest, ObserverCanReenterConsole) {
                            "[0-9]+\\.[0-9]{10} seconds\n")));
 }
 
-/// noexcept callable 的推导保持值/void 行为，包装器本身仍可报告空目标异常。
 TEST_F(TimedTest, DeducesNoexceptSignatures) {
     /// @param value 输入整数。
     /// @return 输入增加一后的值。
@@ -1012,8 +941,6 @@ TEST_F(TimedTest, DeducesNoexceptSignatures) {
     EXPECT_EQ(target, 4);
 }
 
-#if M1104_HAS_CXX14
-/// 泛型 Lambda 无需自动推导，使用显式签名选择实例化方式。
 TEST_F(TimedTest, ExplicitSignatureSupportsGenericLambdas) {
     /// @param value 输入值。
     /// @return 输入增加一后的值。
@@ -1024,4 +951,3 @@ TEST_F(TimedTest, ExplicitSignatureSupportsGenericLambdas) {
     EXPECT_EQ(value(5), 6);
     action(5);
 }
-#endif

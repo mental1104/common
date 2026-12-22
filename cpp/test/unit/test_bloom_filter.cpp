@@ -4,7 +4,6 @@
 #include <thread>
 #include <vector>
 
-// 测试 BloomFilter 的初始化
 TEST(BloomFilterTest, Initialization) {
   BloomFilter bf(1000, 0.01);
 
@@ -14,7 +13,6 @@ TEST(BloomFilterTest, Initialization) {
   EXPECT_EQ(bf.getBitArray().size(), bf.getM());
 }
 
-// 测试插入单个元素
 TEST(BloomFilterTest, InsertSingleElement) {
   BloomFilter bf(1000, 0.01);
 
@@ -25,7 +23,6 @@ TEST(BloomFilterTest, InsertSingleElement) {
   EXPECT_TRUE(bf.contains(key));
 }
 
-// 测试多个元素插入
 TEST(BloomFilterTest, InsertMultipleElements) {
   BloomFilter bf(1000, 0.01);
 
@@ -40,7 +37,6 @@ TEST(BloomFilterTest, InsertMultipleElements) {
   }
 }
 
-// 测试未插入的元素
 TEST(BloomFilterTest, CheckNonInsertedElement) {
   BloomFilter bf(1000, 0.01);
 
@@ -48,7 +44,6 @@ TEST(BloomFilterTest, CheckNonInsertedElement) {
   EXPECT_FALSE(bf.contains(key));
 }
 
-// 测试误判率（大致验证）
 TEST(BloomFilterTest, FalsePositiveRate) {
   BloomFilter bf(1000, 0.01);
 

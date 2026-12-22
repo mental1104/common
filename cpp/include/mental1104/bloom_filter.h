@@ -19,10 +19,6 @@ struct BloomFilterParameters {
   std::size_t bit_count;
   std::size_t hash_count;
 };
-/// 根据预期元素数量和误判率计算存储参数，沿用既有边界行为。
-/// @param expected_count 预期元素数，0 使用一个位和一次哈希。
-/// @param false_positive_rate 调用方提供的目标误判率。
-/// @return 位数和哈希次数。
 BloomFilterParameters bloom_filter_parameters(std::size_t expected_count,
                                               double false_positive_rate);
 } // namespace detail
@@ -52,7 +48,6 @@ protected:
   std::vector<bool> bit_array; // 位数组
   hash_type hash_fn;           // 针对 Key 的哈希函数对象
 
-  // 使用一个基础哈希值 + seed 混合出 k 个下标
   std::size_t hash(const key_type &key, std::size_t seed) const {
     std::size_t h = hash_fn(key);
     // 和你原先的写法保持一致：XOR + 一个固定常数
@@ -65,10 +60,6 @@ protected:
   }
 
 public:
-  /// 按预期数据规模建立位数组，保持调用方提供的哈希类型。
-  /// @param n 预期元素数，0 使用最小位数组。
-  /// @param p 目标误判率，沿用现有参数公式。
-  /// @param hash 只读哈希对象，保存其副本。
   explicit BasicBloomFilter(std::size_t n, double p,
                             const hash_type &hash = hash_type())
       : m(0), k(0), bit_array(), hash_fn(hash) {
@@ -78,7 +69,6 @@ public:
     this->bit_array.assign(this->m, false);
   }
 
-  // 插入元素
   void insert(const key_type &key) {
     for (std::size_t i = 0; i < k; ++i) {
       std::size_t index = hash(key, i);
@@ -86,7 +76,6 @@ public:
     }
   }
 
-  // 查询元素是否“可能存在”
   bool contains(const key_type &key) const {
     for (std::size_t i = 0; i < k; ++i) {
       std::size_t index = hash(key, i);
@@ -97,7 +86,6 @@ public:
     return true; // 可能存在（存在误判）
   }
 
-  // 以下接口保持和你原来的一致，用于测试 / 调试
   std::size_t getM() const { return m; }
   std::size_t getK() const { return k; }
   const std::vector<bool> &getBitArray() const { return bit_array; }
@@ -119,12 +107,10 @@ public:
   using hash_type = Hash;
   using underlying_type = BasicBloomFilter<Key, Hash>;
 
-  // 构造：保持和 BasicBloomFilter 一致
   explicit CoarseLockBloomFilter(std::size_t n, double p,
                                  const hash_type &hash = hash_type())
       : bf_(n, p, hash) {}
 
-  // 禁止拷贝，允许移动（根据你需要也可以自行放开）
   CoarseLockBloomFilter(const CoarseLockBloomFilter &) = delete;
   CoarseLockBloomFilter &operator=(const CoarseLockBloomFilter &) = delete;
 
@@ -146,20 +132,17 @@ public:
     return *this;
   }
 
-  // 插入：独占锁
   void insert(const key_type &key) {
     std::unique_lock<mental1104::detail::shared_mutex_t> lk(mutex_);
     bf_.insert(key);
   }
 
-  // 查询：共享锁
   bool contains(const key_type &key) const {
     mental1104::detail::shared_lock_t<mental1104::detail::shared_mutex_t> lk(
         mutex_);
     return bf_.contains(key);
   }
 
-  // ==== 监控/调试接口：加读锁后转调底层 ====
 
   std::size_t getM() const {
     mental1104::detail::shared_lock_t<mental1104::detail::shared_mutex_t> lk(
@@ -180,7 +163,6 @@ public:
     return bf_.getBitArray();
   }
 
-  // 如果你确实需要访问底层对象，可以提供一个带锁执行的 helper
   template <typename Fn>
   auto with_lock(Fn &&fn)
       -> decltype(std::forward<Fn>(fn)(std::declval<underlying_type &>())) {

@@ -12,13 +12,6 @@ namespace mental1104 {
 
 namespace detail {
 
-/// 将合法类型列表映射为 void，兼容 C++11 的替换失败探测。
-/// @tparam Types 仅用于检查是否合法的类型，不创建对象。
-template <typename... Types>
-struct ContainsVoid {
-    using type = void;
-};
-
 /// 默认将没有 key_type 的容器视为允许元素扫描的容器。
 /// @tparam Container 待检查的容器类型。
 /// @tparam Enable 用于 key_type 的替换失败探测。
@@ -29,7 +22,7 @@ struct ContainsHasKeyType : std::false_type {};
 /// @tparam Container 定义了 key_type 的容器类型。
 template <typename Container>
 struct ContainsHasKeyType<Container,
-    typename ContainsVoid<typename Container::key_type>::type>
+    std::void_t<typename Container::key_type>>
     : std::true_type {};
 
 /// 默认不将未知迭代器交给标准算法；基本遍历由扫描重载单独检查。
@@ -48,10 +41,10 @@ struct ContainsUseStdFind : std::false_type {};
 /// @tparam T 查询值类型；相等结果须满足标准算法的隐式布尔转换。
 template <typename Iterator, typename Sentinel, typename T>
 struct ContainsUseStdFind<Iterator, Sentinel, T,
-    typename ContainsVoid<
+    std::void_t<
         typename std::iterator_traits<Iterator>::iterator_category,
         decltype(*std::declval<Iterator &>() ==
-                 std::declval<const T &>())>::type>
+                 std::declval<const T &>())>>
     : std::integral_constant<bool,
           std::is_same<Iterator, Sentinel>::value &&
               std::is_copy_constructible<Iterator>::value &&
@@ -63,12 +56,6 @@ struct ContainsUseStdFind<Iterator, Sentinel, T,
                   typename std::iterator_traits<Iterator>::iterator_category,
                   std::input_iterator_tag>::value> {};
 
-/// 对标准输入迭代器使用标准算法，不额外执行一遍扫描。
-/// @param first 已初始化的起点；标准算法复制后遍历。
-/// @param last 已初始化的同类型终点，不保存引用。
-/// @param value 只读查询值。
-/// @param backend 标准算法分派标记。
-/// @return 标准算法找到元素时为 true。
 template <typename Iterator, typename T>
 bool contains_scan(Iterator &first, Iterator &last, const T &value,
     std::true_type /*backend*/) {
@@ -76,13 +63,6 @@ bool contains_scan(Iterator &first, Iterator &last, const T &value,
     return found != last ? true : false;
 }
 
-/// 缺少标准迭代器契约时，仅按已探测的操作遍历。
-/// 支持异构终点，以及只能在条件语境中转换为 bool 的相等结果。
-/// @param first 起点；遍历会递增此局部迭代器，不修改容器元素。
-/// @param last 终点，不保存引用。
-/// @param value 只读查询值。
-/// @param backend 基本遍历分派标记。
-/// @return 找到相等元素时为 true，否则为 false。
 template <typename Iterator, typename Sentinel, typename T>
 bool contains_scan(Iterator &first, Sentinel &last, const T &value,
     std::false_type /*backend*/) {
@@ -94,28 +74,12 @@ bool contains_scan(Iterator &first, Sentinel &last, const T &value,
     return false;
 }
 
-/// 优先使用可与 end 比较的成员 find，保留容器自身的键等价和复杂度。
-/// @param c 只读容器，不保存引用。
-/// @param value 查询的键，必须支持成员 find。
-/// @param priority 整型优先级占位；使此重载优先于扫描重载。
-/// @return 成员查找结果不是 end 时为 true。
 template <typename Container, typename T>
 auto contains_impl(const Container &c, const T &value,
     int /*priority*/) -> decltype(c.find(value) != c.end()) {
     return c.find(value) != c.end();
 }
 
-/// 无成员查找且无 key_type 时扫描；优先 std::find，其次基本遍历。
-/// 签名检查 const begin/end、局部值初始化、递增和条件表达式；
-/// 不要求比较结果恰为 bool，也不要求元素必须是普通引用。
-/// @tparam Container 提供只读 begin/end 的容器类型。
-/// @tparam T 查询值类型。
-/// @tparam Iterator 局部起点类型，按 auto 的规则去掉引用与 cv。
-/// @tparam Sentinel 局部终点类型，可以不同于起点类型。
-/// @param c 只读容器，begin/end 在扫描前各读取一次，不保存引用。
-/// @param value 待比较的元素，须可与容器元素进行相等比较。
-/// @param priority 长整型优先级占位；仅在成员 find 重载不可用时被选中。
-/// @return 至少一个元素相等时为 true，否则为 false。
 template <typename Container, typename T,
     typename Iterator = typename std::decay<
         decltype(std::declval<const Container &>().begin())>::type,
@@ -140,11 +104,6 @@ auto contains_impl(const Container &c, const T &value, long /*priority*/) ->
 
 }  // namespace detail
 
-/// 判断键或元素是否存在；依次选择成员 find、std::find、基本元素遍历。
-/// 含 key_type 的容器只允许键查找，非法查询不会回退为元素扫描。
-/// @param c 只读容器，不保存引用；成员 find 须返回可与 end 比较的结果。
-/// @param value 关联容器的查询键，或其他容器中按相等比较查找的元素。
-/// @return 找到时为 true，空容器或未找到时为 false。
 template <typename Container, typename T>
 auto contains(const Container &c,
 const T &value) -> decltype(detail::contains_impl(c, value, 0)) {

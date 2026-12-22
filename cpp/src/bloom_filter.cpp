@@ -3,10 +3,6 @@
 namespace mental1104 {
 namespace detail {
 
-/// 根据元素数和误判率计算位数及哈希次数，不依赖调用方键或哈希类型。
-/// @param expected_count 预期元素数，0 沿用最小存储设置。
-/// @param false_positive_rate 目标误判率，沿用原公式的输入契约。
-/// @return Bloom filter 的存储参数。
 BloomFilterParameters bloom_filter_parameters(std::size_t expected_count,
                                               double false_positive_rate) {
   if (expected_count == 0) {

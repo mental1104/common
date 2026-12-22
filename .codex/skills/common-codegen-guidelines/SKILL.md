@@ -46,7 +46,7 @@ Generated code must satisfy these repository conditions:
 - 可复用脚本
 - CLI 入口
 
-公共能力的文档归属以根 `AGENTS.md` 为准；C++ 使用相邻注释和测试首例，不维护语言 README。其他语言新增或修改公共能力时，更新对应语言目录的 `README.md`。
+公共能力的文档归属以根 `AGENTS.md` 为准；C++ 注释范围遵循该文件，用法以测试首例为准，不维护语言 README。其他语言新增或修改公共能力时，更新对应语言目录的 `README.md`。
 
 根目录 `README.md` 保持为高层导航页。函数、类、类型和脚本的详细用法应写入语言专属 README，例如：
 

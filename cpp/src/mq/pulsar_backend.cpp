@@ -17,10 +17,8 @@
 namespace mental1104 {
 namespace mq {
 
-/// 默认等待 Pulsar Producer 刷新十秒。
 PulsarBackendConfig::PulsarBackendConfig() : close_timeout_millis(10000) {}
 
-/// 返回 Pulsar 后端标识。
 BackendType PulsarBackendConfig::backend_type() const {
   return BackendType::Pulsar;
 }
@@ -28,7 +26,6 @@ BackendType PulsarBackendConfig::backend_type() const {
 #ifdef M1104_HAS_PULSAR
 namespace {
 
-/// 把 Pulsar Result 转换为统一 MQError。
 MQError pulsar_error(const std::string &operation, pulsar::Result result,
                      bool retryable = false) {
   return MQError(result == pulsar::ResultTimeout ? ErrorCode::Timeout
@@ -36,14 +33,12 @@ MQError pulsar_error(const std::string &operation, pulsar::Result result,
                  operation, pulsar::strResult(result), "pulsar", retryable);
 }
 
-/// 序列化 Pulsar MessageId 为公共字符串标识。
 std::string message_id(const pulsar::MessageId &id) {
   std::string value;
   id.serialize(value);
   return value;
 }
 
-/// 把公共 Message 复制为 Pulsar Message。
 pulsar::Message build_message(const Message &message) {
   pulsar::MessageBuilder builder;
   builder.setContent(
@@ -56,7 +51,6 @@ pulsar::Message build_message(const Message &message) {
   return builder.build();
 }
 
-/// 把公共订阅类型映射为 Pulsar ConsumerType。
 pulsar::ConsumerType consumer_type(SubscriptionType value) {
   switch (value) {
   case SubscriptionType::Exclusive:
@@ -77,9 +71,6 @@ pulsar::ConsumerType consumer_type(SubscriptionType value) {
 /// callback 由 SDK callback 进入 Bridge completion，再由 Bridge 隔离线程执行。
 class PulsarProducerBackend : public IProducerBackend {
 public:
-  /// 创建 Pulsar Client 和 Producer。
-  /// @param config 只读 topic 和批处理配置，不保存调用方引用。
-  /// @param backend 只读 SDK 连接配置，Client 保存其所需连接信息。
   PulsarProducerBackend(const ProducerConfig &config,
                         const PulsarBackendConfig &backend)
       : client_(backend.service_url), closed_(false) {
@@ -100,7 +91,6 @@ public:
 #endif
   }
 
-  /// 尽力刷新并关闭，不允许异常越过析构边界。
   ~PulsarProducerBackend() {
     try {
       // 析构仅关闭本类型拥有的资源，显式限定以避免隐式虚分派。
@@ -109,7 +99,6 @@ public:
     }
   }
 
-  /// 同步发送并返回 broker MessageId/partition。
   SendResult send(const Message &message) override {
     if (closed_.load())
       return SendResult::failure(
@@ -121,8 +110,6 @@ public:
                : SendResult::failure(pulsar_error("send", result, true));
   }
 
-  /// 使用 Pulsar 原生 sendAsync 提交请求。
-  /// SDK 同步抛异常时返回失败且不调用 callback；接受后 SDK 最终回调一次。
   OperationResult send_async(const Message &message,
                              const DeliveryCallback &callback) override {
     if (closed_.load())
@@ -146,8 +133,6 @@ public:
     }
   }
 
-  /// 幂等刷新 Producer，再关闭 Producer 和 Client。
-  /// mutex_ 串行化多个 close 调用；closed_ 在开始关闭时立即拒绝新发送。
   OperationResult close() override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_.exchange(true))
@@ -188,7 +173,6 @@ public:
 /// 确认操作并发销毁。
 class PulsarConsumerBackend : public IConsumerBackend {
 public:
-  /// 保存订阅配置并立即创建 Consumer。
   PulsarConsumerBackend(const ConsumerConfig &config,
                         const PulsarBackendConfig &backend)
       : client_(backend.service_url), topic_(build_pulsar_topic(config.topic)),
@@ -200,7 +184,6 @@ public:
     subscribe_new();
   }
 
-  /// 尽力关闭 Consumer 和 Client，不允许异常越过析构边界。
   ~PulsarConsumerBackend() {
     try {
       // 析构仅关闭本类型拥有的资源，显式限定以避免隐式虚分派。
@@ -209,7 +192,6 @@ public:
     }
   }
 
-  /// 拉取一条 Pulsar Message，并复制为公共 Message + PulsarReceipt。
   ReceiveResult receive(int timeout_millis) override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_)
@@ -239,7 +221,6 @@ public:
     return ReceiveResult::success(value);
   }
 
-  /// 确认 PulsarReceipt 中保存的原生消息。
   OperationResult acknowledge(const ReceiptPtr &receipt) override {
     std::lock_guard<std::mutex> lock(mutex_);
     std::shared_ptr<PulsarReceipt> pulsar_receipt =
@@ -254,8 +235,6 @@ public:
                                             "acknowledge", result, true));
   }
 
-  /// 否认 PulsarReceipt 中保存的原生消息。
-  /// negativeAcknowledge 不返回结果，重投时机由 broker 配置决定。
   OperationResult negative_acknowledge(const ReceiptPtr &receipt) override {
     std::lock_guard<std::mutex> lock(mutex_);
     std::shared_ptr<PulsarReceipt> pulsar_receipt =
@@ -268,7 +247,6 @@ public:
     return OperationResult::success();
   }
 
-  /// 删除当前 Pulsar subscription。
   OperationResult unsubscribe() override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_)
@@ -280,7 +258,6 @@ public:
                : OperationResult::failure(pulsar_error("unsubscribe", result));
   }
 
-  /// 关闭旧 Consumer，并按原 topic/subscription/type 创建新 Consumer。
   OperationResult resubscribe() override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_)
@@ -290,7 +267,6 @@ public:
     return subscribe_new_result();
   }
 
-  /// 幂等关闭 Consumer 和 Client。
   OperationResult close() override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_)
@@ -308,7 +284,6 @@ public:
   }
 
 private:
-  /// 使用保存的 topic/subscription/type 创建 Consumer，并以结果形式返回。
   OperationResult subscribe_new_result() {
     pulsar::ConsumerConfiguration consumer_config;
     consumer_config.setConsumerType(consumer_type(type_));
@@ -319,7 +294,6 @@ private:
                : OperationResult::failure(pulsar_error("subscribe", result));
   }
 
-  /// 创建 Consumer，失败时转换为兼容 MQException。
   void subscribe_new() {
     OperationResult result = subscribe_new_result();
     if (!result.ok)
@@ -338,7 +312,6 @@ private:
 } // namespace
 #endif
 
-/// 报告当前构建是否包含 pulsar-client-cpp。
 bool pulsar_available() {
 #ifdef M1104_HAS_PULSAR
   return true;
@@ -347,7 +320,6 @@ bool pulsar_available() {
 #endif
 }
 
-/// 创建 Pulsar Producer backend；未编译 SDK 时抛统一配置异常。
 std::unique_ptr<IProducerBackend>
 create_pulsar_producer_backend(const ProducerConfig &config,
                                const PulsarBackendConfig &backend) {
@@ -362,7 +334,6 @@ create_pulsar_producer_backend(const ProducerConfig &config,
 #endif
 }
 
-/// 创建 Pulsar Consumer backend；未编译 SDK 时抛统一配置异常。
 std::unique_ptr<IConsumerBackend>
 create_pulsar_consumer_backend(const ConsumerConfig &config,
                                const PulsarBackendConfig &backend) {
@@ -377,11 +348,9 @@ create_pulsar_consumer_backend(const ConsumerConfig &config,
 #endif
 }
 
-/// 保存兼容 facade 的 Pulsar 配置。
 PulsarMessageQueue::PulsarMessageQueue(const Options &options)
     : options_(options), closed_(false) {}
 
-/// 析构时幂等关闭 facade，不向外抛异常。
 PulsarMessageQueue::~PulsarMessageQueue() noexcept {
   try {
     // facade 析构只执行当前类型的幂等关闭，不向派生类分派。
@@ -390,7 +359,6 @@ PulsarMessageQueue::~PulsarMessageQueue() noexcept {
   }
 }
 
-/// 从兼容参数构造 Pulsar ProducerConfig 和 Producer Bridge。
 std::shared_ptr<Producer> PulsarMessageQueue::create_producer(
     const std::string &tenant, const std::string &namespace_name,
     const std::string &topic, const Schema &, bool batching_enabled) {
@@ -412,7 +380,6 @@ std::shared_ptr<Producer> PulsarMessageQueue::create_producer(
       new Producer(create_producer_backend(config)));
 }
 
-/// 从兼容参数构造 Pulsar ConsumerConfig 和 Consumer Bridge。
 std::shared_ptr<Consumer> PulsarMessageQueue::create_consumer(
     const std::string &tenant, const std::string &namespace_name,
     const std::string &topic, const std::string &subscription, const Schema &,
@@ -441,7 +408,6 @@ std::shared_ptr<Consumer> PulsarMessageQueue::create_consumer(
                    listener));
 }
 
-/// 幂等关闭兼容 facade；已创建 Bridge 的资源由各对象自行管理。
 void PulsarMessageQueue::close() { closed_ = true; }
 
 } // namespace mq

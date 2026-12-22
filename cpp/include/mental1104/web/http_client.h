@@ -183,7 +183,6 @@ public:
     }
 
 protected:
-    // 禁止经基类删除完整对象。
     ~HttpClient() = default;
     const HttpClientConfig& config() const { return this->config_; }
 

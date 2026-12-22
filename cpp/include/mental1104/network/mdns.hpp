@@ -54,15 +54,12 @@ public:
     MdnsClient(const MdnsClient&) = delete;
     MdnsClient& operator=(const MdnsClient&) = delete;
 
-    /// 发布一个局域网 DNS-SD 服务。
     bool Publish(const MdnsServiceInfo& service);
 
-    /// 根据 service type 和 identity key 查找服务。
     std::optional<MdnsEndpoint> FindByKey(
         const std::string& service_type,
         const std::string& identity_key);
 
-    /// 停止当前发布的服务。
     void Stop();
 
 private:

@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-/// 独立消费端的私有模板类型与已编译方法可以正常组合，并保持行为。
 TEST(CompiledLinkage, CallerTemplatesUseRuntimeCore) {
   const auto observed = linkage_test::observe_consumer();
   EXPECT_EQ("mixed", observed.normalized);
@@ -14,11 +13,7 @@ TEST(CompiledLinkage, CallerTemplatesUseRuntimeCore) {
   EXPECT_TRUE(observed.owns_file);
   EXPECT_TRUE(observed.has_random_key);
   EXPECT_EQ(10, observed.backoff_millis);
-#if M1104_EXPECTED_CXX_STANDARD >= 17
   EXPECT_TRUE(observed.uses_std_string_view);
-#else
-  EXPECT_FALSE(observed.uses_std_string_view);
-#endif
 #if M1104_EXPECTED_CXX_STANDARD >= 20
   EXPECT_EQ(2, observed.coroutine_steps);
 #else
@@ -26,7 +21,6 @@ TEST(CompiledLinkage, CallerTemplatesUseRuntimeCore) {
 #endif
 }
 
-/// 主测试与独立消费端观察相同的日志等级，过滤在构造消息前生效。
 TEST(CompiledLinkage, LogLevelIsSharedAcrossTranslationUnits) {
   const auto previous = mental1104::get_log_level();
   auto restore = mental1104::make_scope_exit(

@@ -18,7 +18,6 @@
 namespace {
 using mental1104::file::move_file;
 
-/// 尽力删除 path 的测试资源，不跟随链接，不传播异常。
 void erase_tree(const std::string& path) {
     struct stat info;
     if (::lstat(path.c_str(), &info)) return;
@@ -40,7 +39,6 @@ void erase_tree(const std::string& path) {
 /// 为单个场景独占临时目录，并在退出时自动回收。
 struct TempDirectory {
     std::string path;
-    /// 在 parent 中创建私有测试目录，失败抛系统异常。
     explicit TempDirectory(const std::string& parent = "/tmp") {
         const std::string pattern = parent + "/common-move-XXXXXX";
         std::vector<char> text(pattern.begin(), pattern.end());
@@ -49,31 +47,26 @@ struct TempDirectory {
             throw std::system_error(errno, std::generic_category());
         this->path = text.data();
     }
-    /// 只回收本对象创建的目录树。
     ~TempDirectory() { erase_tree(this->path); }
     TempDirectory(const TempDirectory&) = delete;
     TempDirectory& operator=(const TempDirectory&) = delete;
 };
 
-/// 写入 path 的 data 并关闭流；失败使当前场景失败。
 void write_file(const std::string& path, const std::string& data) {
     std::ofstream output(path, std::ios::binary);
     output << data;
     output.close();
     ASSERT_TRUE(output.good());
 }
-/// 读取 path 的全部测试字节，返回拥有内容的字符串。
 std::string read_file(const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(input),
         std::istreambuf_iterator<char>());
 }
-/// 判断 path 的目录项是否存在，不跟随悬空链接。
 bool exists(const std::string& path) {
     struct stat info;
     return ::lstat(path.c_str(), &info) == 0;
 }
-/// 检查 root 与 /dev/shm 的真实设备是否不同，决定能否执行跨卷验收。
 bool second_filesystem(const std::string& root) {
     struct stat a, b;
     return ::stat(root.c_str(), &a) == 0 && ::stat("/dev/shm", &b) == 0 &&
@@ -81,7 +74,6 @@ bool second_filesystem(const std::string& root) {
 }
 }  // namespace
 
-/// 最小完整用法：准备源、公开调用、结果读取；TempDirectory 回收资源。
 TEST(MoveFile, MinimalCompleteUsage) {
     TempDirectory root;
     const auto source = root.path + "/source", target = root.path + "/target";
@@ -100,7 +92,6 @@ TEST(MoveFile, MinimalCompleteUsage) {
 /// 用 volume 决定同卷或真实跨卷，覆盖空/大文件、权限/mtime、目录和链接。
 class MoveFileVolumes : public testing::TestWithParam<bool> {};
 
-/// 文件数据、必要元信息和符号链接文本在同卷/跨卷保持；目录不跟随链接。
 TEST_P(MoveFileVolumes, FilesTreesAndMetadata) {
     TempDirectory root;
     if (GetParam() && !second_filesystem(root.path))
@@ -153,7 +144,6 @@ TEST_P(MoveFileVolumes, FilesTreesAndMetadata) {
         move_file(root.path + "/root-link", dest.path + "/moved-link"));
 }
 
-/// 默认不覆盖，显式覆盖按原生类型规则工作；非空目录不合并，空目录可替换。
 TEST_P(MoveFileVolumes, ConflictAndOverwrite) {
     TempDirectory root;
     if (GetParam() && !second_filesystem(root.path))
@@ -181,7 +171,6 @@ TEST_P(MoveFileVolumes, ConflictAndOverwrite) {
 INSTANTIATE_TEST_SUITE_P(
     SameAndRealCrossVolume, MoveFileVolumes, testing::Bool());
 
-/// 同路径/硬链接/后代、FIFO 及缺失目标父目录均不会导致源丢失。
 TEST(MoveFile, RejectsAliasesSpecialAndMissing) {
     TempDirectory root;
     const auto source = root.path + "/source", alias = root.path + "/alias";
@@ -201,7 +190,6 @@ TEST(MoveFile, RejectsAliasesSpecialAndMissing) {
 }
 
 namespace {
-/// 断言 directory 没有遗留本次临时容器，目录流在所有断言路径自动关闭。
 void expect_no_staging_entries(const std::string& directory) {
     DIR* stream = ::opendir(directory.c_str());
     ASSERT_NE(stream, nullptr);
@@ -213,7 +201,6 @@ void expect_no_staging_entries(const std::string& directory) {
 }
 }  // namespace
 
-/// 非法路径和缺失源通过公开入口拒绝，原有源与目标内容保持不变。
 TEST(MoveFile, InvalidPathsPreserveEntries) {
     TempDirectory root;
     const auto source = root.path + "/source", target = root.path + "/target";
@@ -229,7 +216,6 @@ TEST(MoveFile, InvalidPathsPreserveEntries) {
     EXPECT_EQ(read_file(target), "target");
 }
 
-/// 真实跨卷复制遇到不支持的子项时，源树和旧目标完整保留，私有临时副本回收。
 TEST(MoveFile, CrossFilesystemCopyFailurePreservesEntries) {
     TempDirectory root;
     if (!second_filesystem(root.path))
@@ -255,7 +241,6 @@ TEST(MoveFile, CrossFilesystemCopyFailurePreservesEntries) {
 #else
 #include <windows.h>
 namespace {
-/// 将 path 转成公开接口约定的 UTF-8 路径；失败抛保留系统原因的异常。
 std::string utf8_path(const std::wstring& path) {
     const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
         path.c_str(), -1, nullptr, 0, nullptr, nullptr);
@@ -271,7 +256,6 @@ std::string utf8_path(const std::wstring& path) {
     return std::string(buffer.data());
 }
 
-/// 将测试 data 写入宽字符 path，句柄只由本函数拥有，所有异常路径均关闭。
 void write_windows_file(const std::wstring& path, const std::string& data) {
     HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
         CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -289,7 +273,6 @@ void write_windows_file(const std::wstring& path, const std::string& data) {
     ASSERT_EQ(written, data.size());
 }
 
-/// 读取宽字符 path 的全部测试内容，返回拥有的字符串；句柄退出时关闭。
 std::string read_windows_file(const std::wstring& path) {
     HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -317,7 +300,6 @@ class WindowsMoveFile : public testing::Test {
 protected:
     std::string source, target;
     std::wstring source_wide, target_wide;
-    /// 系统分配临时文件名，不依赖当前 ANSI 代码页或固定 ASCII 用户目录。
     void SetUp() override {
         wchar_t folder[MAX_PATH], file[MAX_PATH];
         const DWORD length = GetTempPathW(MAX_PATH, folder);
@@ -329,7 +311,6 @@ protected:
         this->source = utf8_path(this->source_wide);
         this->target = utf8_path(this->target_wide);
     }
-    /// 回收本场景拥有的文件或空目录，断言失败同样执行，不递归删除外部内容。
     void TearDown() override {
         DeleteFileW(this->source_wide.c_str());
         DeleteFileW(this->target_wide.c_str());
@@ -339,8 +320,6 @@ protected:
 };
 }  // namespace
 
-/// Windows 最小完整用法：写入并关闭源、公开移动、读目标和确认源消失；fixture
-/// 回收目标。
 TEST_F(WindowsMoveFile, MinimalCompleteUsage) {
     write_windows_file(this->source_wide, "hello");
     mental1104::file::move_file(this->source, this->target);
@@ -349,7 +328,6 @@ TEST_F(WindowsMoveFile, MinimalCompleteUsage) {
     EXPECT_EQ(read_windows_file(this->target_wide), "hello");
 }
 
-/// 默认拒绝覆盖及同路径别名，显式覆盖才替换目标，源路径随后消失。
 TEST_F(WindowsMoveFile, ConflictsAndOverwrite) {
     write_windows_file(this->source_wide, "new");
     write_windows_file(this->target_wide, "old");
@@ -365,7 +343,6 @@ TEST_F(WindowsMoveFile, ConflictsAndOverwrite) {
         GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
 }
 
-/// 非 ASCII 目标始终走公开 UTF-8 接口，并由独立宽字符调用核验真实产物。
 TEST_F(WindowsMoveFile, UnicodeTarget) {
     this->target_wide += L"-\u79fb\u52a8\u7ed3\u679c";
     this->target = utf8_path(this->target_wide);
@@ -376,7 +353,6 @@ TEST_F(WindowsMoveFile, UnicodeTarget) {
         GetFileAttributesW(this->source_wide.c_str()), INVALID_FILE_ATTRIBUTES);
 }
 
-/// 真实文件句柄禁止删除共享时，公开移动保留 Win32 错误及源文件。
 TEST_F(WindowsMoveFile, LockedSourcePreservesEntries) {
     const HANDLE locked = CreateFileW(this->source_wide.c_str(), GENERIC_READ,
         FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -396,7 +372,6 @@ TEST_F(WindowsMoveFile, LockedSourcePreservesEntries) {
         GetFileAttributesW(this->target_wide.c_str()), INVALID_FILE_ATTRIBUTES);
 }
 
-/// 移入自身后代由 Windows 原子命名拒绝，失败不会移除源目录。
 TEST_F(WindowsMoveFile, RejectsDirectoryDescendant) {
     ASSERT_TRUE(DeleteFileW(this->source_wide.c_str()));
     ASSERT_TRUE(CreateDirectoryW(this->source_wide.c_str(), nullptr));

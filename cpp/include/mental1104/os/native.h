@@ -21,7 +21,6 @@ using NativeOperatingSystem = LinuxOperatingSystem;
 #else
 using NativeOperatingSystem = MacOSOperatingSystem;
 #endif
-/// 借用本机无状态实例，生命周期覆盖程序运行；不允许调用方销毁或修改实例。
 const NativeOperatingSystem& current() noexcept;
 }  // namespace os
 }  // namespace mental1104

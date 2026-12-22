@@ -3,7 +3,6 @@
 namespace mental1104 {
 namespace mq {
 
-/// 创建包含 BackendMessage 副本的成功接收结果。
 ReceiveResult ReceiveResult::success(const BackendMessage &value) {
   ReceiveResult result;
   result.ok = true;
@@ -11,7 +10,6 @@ ReceiveResult ReceiveResult::success(const BackendMessage &value) {
   return result;
 }
 
-/// 创建包含统一错误的失败接收结果。
 ReceiveResult ReceiveResult::failure(const MQError &error) {
   ReceiveResult result;
   result.ok = false;

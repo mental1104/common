@@ -43,11 +43,7 @@
 
 // __has_include wrapper: returns 1 when the header is reachable via the normal
 // include search path.
-#if defined(__has_include)
 #define M1104_HAS_INCLUDE(header) __has_include(header)
-#else
-#define M1104_HAS_INCLUDE(header) 0
-#endif
 
 // 源码独立头文件仍可使用；正常 target 或安装消费优先读取库生成的可选能力配置。
 #if M1104_HAS_INCLUDE("mental1104/build_config.h")

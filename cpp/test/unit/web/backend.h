@@ -11,7 +11,5 @@ struct Backend {
     bool tls;
 };
 
-/// 返回本测试程序选择的后端，定义由独立接入文件提供。
-/// @return 进程内有效的只读后端描述。
 const Backend &backend();
 }  // namespace web_test

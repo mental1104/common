@@ -12,8 +12,6 @@ namespace os {
 WindowsOperatingSystem::WindowsOperatingSystem() = default;
 WindowsOperatingSystem::~WindowsOperatingSystem() = default;
 namespace {
-/// 在构造异常文本前保存 GetLastError；operation/path
-/// 仅用于诊断，不改变错误类别。
 [[noreturn]] void throw_windows_error(
     const char* operation, const std::string& path) {
     const DWORD code = GetLastError();
@@ -22,7 +20,6 @@ namespace {
         operation, path);
 }
 
-/// 校验并转换 UTF-8 path；返回独占宽字符副本，保留系统对相对路径的原有解释。
 std::wstring wide_path(const std::string& path) {
     const int size = MultiByteToWideChar(
         CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
@@ -35,7 +32,6 @@ std::wstring wide_path(const std::string& path) {
     return std::wstring(buffer.data());
 }
 
-/// 将 info 的原生属性归类；目录重解析点仍按链接移动，不遍历其目标。
 EntryKind entry_kind(const BY_HANDLE_FILE_INFORMATION& info) noexcept {
     if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
         return EntryKind::SymbolicLink;

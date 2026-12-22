@@ -8,10 +8,6 @@
 namespace mental1104 {
 namespace detail {
 namespace {
-/// 仅保护本模块完整消息的输出，不在锁内执行目标或用户观察者。
-/// 模块外直接写入 cout 的代码不受此锁协调。
-/// @param message 已在局部流中格式化的完整消息。
-/// @param flush 是否保持原 Exit 的显式刷新行为。
 void write_timed_message(const std::string &message, bool flush) {
     static std::mutex output_mutex;
     std::lock_guard<std::mutex> lock(output_mutex);
@@ -23,8 +19,6 @@ void write_timed_message(const std::string &message, bool flush) {
 }
 }  // namespace
 
-/// 输出进入消息；这是计时器的用户可见输出，不转成日志等级消息。
-/// @param name 当前调用期间有效的显示名称。
 void print_timed_enter(const std::string &name) {
     try {
         write_timed_message("Entering " + name + '\n', false);
@@ -33,9 +27,6 @@ void print_timed_enter(const std::string &name) {
     }
 }
 
-/// 兼容旧已编译调用方：标签已包含名称和 with 前缀，不重新解释或拼接。
-/// @param label 名称与 with 前缀，不保存引用。
-/// @param seconds 执行耗时，单位为秒。
 void print_timed_exit(const std::string &label, double seconds) {
     try {
         std::ostringstream output;
@@ -47,9 +38,6 @@ void print_timed_exit(const std::string &label, double seconds) {
     }
 }
 
-/// 在已编译核心统一拼接退出标签，沿用旧接口的精度与刷新行为。
-/// @param name 原始函数名称，空名称时省略名称及其后分隔空格，不保存引用。
-/// @param seconds 执行耗时，单位为秒。
 void print_timed_exit_for_name(const std::string &name, double seconds) {
     try {
         print_timed_exit(name.empty() ? "with " : name + " with ", seconds);
@@ -58,10 +46,6 @@ void print_timed_exit_for_name(const std::string &name, double seconds) {
     }
 }
 
-/// 同步通知的统一异常边界，不持控制台锁调用观察者。
-/// @param observer 实例回调，空时不构造事件。
-/// @param type 当前事件类型。
-/// @param duration Exit 的原始耗时；Enter 不使用该值。
 void notify_timed(const TimedObserver &observer, TimedEventType type,
     std::chrono::duration<double> duration) noexcept {
     if (!observer) {
@@ -83,10 +67,7 @@ class ConsoleTimedObserver {
     std::string name;
 
 public:
-    /// @param name 显示名称，按值接收后转入当前观察者。
     explicit ConsoleTimedObserver(std::string name) : name(std::move(name)) {}
-    /// 同步消费计时事件，输出异常由兼容输出核心隔离。
-    /// @param event 当前借用事件，不保存引用。
     void operator()(const TimedEvent &event) const {
         if (event.type == TimedEventType::Enter) {
             detail::print_timed_enter(this->name);
@@ -98,9 +79,6 @@ public:
 };
 }  // namespace
 
-/// 创建拥有独立名称状态的控制台观察者。
-/// @param name 显示名称，转入观察者；构造异常仍可传播。
-/// @return 可复制的控制台观察者。
 TimedObserver make_console_timed_observer(std::string name) {
     return ConsoleTimedObserver(std::move(name));
 }

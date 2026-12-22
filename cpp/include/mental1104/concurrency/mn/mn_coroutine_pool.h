@@ -24,8 +24,6 @@ namespace mental1104 {
 
 namespace detail {
 
-// 统一的调度器创建器：BasicCoroutineScheduler 需要
-// IExecutor&，AsyncSimpleCoroutineScheduler 需要 async_simple::Executor
 template <class Scheduler, class ExecutorAdapter>
 Scheduler make_scheduler(ExecutorAdapter &exec,
                          const std::shared_ptr<ExecutorAdapter> &exec_ptr,

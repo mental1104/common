@@ -38,11 +38,8 @@ struct LockedResource : mental1104::MoveOnly {
 
 /// 通过类型 traits 检查可能抛异常的成员移动，不实际抛出异常。
 struct ThrowingMove {
-    /// 创建无状态测试成员。
     ThrowingMove() = default;
-    /// 移动构造允许抛异常，以检验派生类的异常规格推导。
     ThrowingMove(ThrowingMove &&) noexcept(false) {}
-    /// 移动赋值允许抛异常，返回当前测试成员且不修改状态。
     ThrowingMove &operator=(ThrowingMove &&) noexcept(false) { return *this; }
 };
 
@@ -53,7 +50,6 @@ struct PotentiallyThrowingResource : mental1104::MoveOnly {
 
 }  // namespace
 
-/// 最小完整用法：转移独占资源，在最终位置使用固定对象并自动释放资源。
 TEST(Semantics, MinimalUsage) {
     Resource source;
     source.id = 7;
@@ -76,7 +72,6 @@ TEST(Semantics, MinimalUsage) {
     EXPECT_EQ(fixed.name, "registered");
 }
 
-/// 同时验证构造和赋值的契约，避免只检查某一个特殊成员。
 TEST(Semantics, DerivedOperationContracts) {
     EXPECT_FALSE(std::is_copy_constructible<TextState>::value);
     EXPECT_FALSE(std::is_copy_assignable<TextState>::value);
@@ -95,7 +90,6 @@ TEST(Semantics, DerivedOperationContracts) {
     EXPECT_FALSE(std::is_move_assignable<FixedState>::value);
 }
 
-/// 移动赋值接管源资源，原目标资源按 unique_ptr 的所有权规则释放。
 TEST(Semantics, MoveAssignmentTransfersOwnership) {
     Resource source;
     source.id = 7;
@@ -112,7 +106,6 @@ TEST(Semantics, MoveAssignmentTransfersOwnership) {
     EXPECT_EQ(source.value, nullptr);
 }
 
-/// 显式触发容器扩容，确认资源经元素移动后仍由新元素持有。
 TEST(Semantics, VectorRelocationPreservesOwnership) {
     std::vector<Resource> resources(1);
     resources.front().id = 7;
@@ -126,7 +119,6 @@ TEST(Semantics, VectorRelocationPreservesOwnership) {
     EXPECT_EQ(resources.front().id, 7);
 }
 
-/// 固定对象可由可移动的拥有者管理，移动拥有者不会改变对象地址。
 TEST(Semantics, PinnedOwnerCanMoveWithoutRelocatingObject) {
     std::unique_ptr<FixedState> owner(new FixedState);
     owner->name = "registered";
@@ -138,7 +130,6 @@ TEST(Semantics, PinnedOwnerCanMoveWithoutRelocatingObject) {
     EXPECT_EQ(destination->name, "registered");
 }
 
-/// 语义基类只保留移动条件，最终能力和异常规格仍由成员决定。
 TEST(Semantics, MembersDetermineMoveAvailabilityAndExceptions) {
     EXPECT_FALSE(std::is_copy_constructible<LockedResource>::value);
     EXPECT_FALSE(std::is_copy_assignable<LockedResource>::value);
@@ -152,7 +143,6 @@ TEST(Semantics, MembersDetermineMoveAvailabilityAndExceptions) {
         std::is_nothrow_move_assignable<PotentiallyThrowingResource>::value);
 }
 
-/// 语义基类仅用于继承，不提供可单独构造的公共对象。
 TEST(Semantics, SemanticBasesCannotBeConstructedDirectly) {
     EXPECT_FALSE(std::is_default_constructible<mental1104::MoveOnly>::value);
     EXPECT_FALSE(std::is_default_constructible<mental1104::Pinned>::value);

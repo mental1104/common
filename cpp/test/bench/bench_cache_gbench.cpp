@@ -14,7 +14,6 @@
 #endif
 
 namespace {
-// 每轮一次函数调用。rounds=0 测轻量开销，128 测较重纯计算；输入完全确定。
 std::uint64_t workload(std::uint64_t key, int rounds) {
     for (int i = 0; i < rounds; ++i) key = key * 6364136223846793005ULL + 1;
     return key;
@@ -74,15 +73,11 @@ auto sample_cache(const Cache& cache, int)
     sample.misses = info.misses;
     return sample;
 }
-// 直接调用没有缓存命中率，不把它伪装为 0% 命中。
 template <typename Callable>
 CacheSample sample_cache(const Callable&, long) {
     return CacheSample();
 }
 
-// 吞吐与逐调用读钟分开。资源为进程差值；RSS 为进程累计峰值（KiB）。
-// 多线程时只由线程 0 写资源/延迟计数，延迟样本期间其他线程同样执行采样。
-// 框架输出各 trial、mean/stddev/cv；采样延迟包含读钟开销和系统调度噪声。
 template <typename Cache>
 void measure(benchmark::State& state, Cache& cache, int hot_request_percent,
     PhaseBarrier* phase = NULL) {

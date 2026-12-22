@@ -3,8 +3,6 @@
 #if M1104_HAS_CXX20 && defined(M1104_HAS_ASYNC_SIMPLE)
 namespace mental1104 {
 
-/// 共享执行器所有权，拒绝空执行器。
-/// @param exec 非空执行器，调度器保存共享所有权。
 AsyncSimpleCoroutineScheduler::AsyncSimpleCoroutineScheduler(
     std::shared_ptr<async_simple::Executor> exec)
     : exec_(std::move(exec)), pending_(0) {
@@ -15,8 +13,6 @@ AsyncSimpleCoroutineScheduler::AsyncSimpleCoroutineScheduler(
   }
 }
 
-/// 接管任务并提交首次恢复，空任务直接忽略。
-/// @param t 转移帧所有权的任务。
 void AsyncSimpleCoroutineScheduler::spawn_task(Task t) {
   if (!t) // Task 有 explicit operator bool；默认构造/被 move 后 handle_
           // 为空时为 false，会走这里
@@ -33,7 +29,6 @@ void AsyncSimpleCoroutineScheduler::spawn_task(Task t) {
   this->schedule_resume(std::move(holder));
 }
 
-/// 等待 pending 归零；调用方须在销毁调度器前完成等待。
 void AsyncSimpleCoroutineScheduler::wait_all() {
   std::unique_lock<std::mutex> lk(
       this->mu_); // cv_.wait 的前置条件是 lock 持有
@@ -44,8 +39,6 @@ void AsyncSimpleCoroutineScheduler::wait_all() {
   });
 }
 
-/// 在执行器中推进任务，完成或提交失败时归还 pending 计数。
-/// @param task 跨异步回调共享所有权的任务帧。
 void AsyncSimpleCoroutineScheduler::schedule_resume(
     std::shared_ptr<Task> task) {
   // 显式使用 this-> 便于静态检查与区分成员变量

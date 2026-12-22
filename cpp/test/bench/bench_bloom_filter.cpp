@@ -43,7 +43,6 @@ unordered_map_mem_bytes(const std::unordered_map<std::string, int> &mp) {
 
 } // namespace
 
-// 构造后立即批量插入，评估插入吞吐
 static void BM_BloomFilter_Insert(benchmark::State &state) {
   const std::size_t n = static_cast<std::size_t>(state.range(0));
   auto keys = make_keys(n);
@@ -60,7 +59,6 @@ static void BM_BloomFilter_Insert(benchmark::State &state) {
                           static_cast<int64_t>(keys.size()));
 }
 
-// 预先填充后，仅测查询命中/未命中的路径
 static void BM_BloomFilter_Query(benchmark::State &state) {
   const std::size_t n = static_cast<std::size_t>(state.range(0));
   auto keys = make_keys(n);
@@ -85,7 +83,6 @@ static void BM_BloomFilter_Query(benchmark::State &state) {
                           static_cast<int64_t>(total));
 }
 
-// 对照场景：未使用布隆过滤，直接查询 unordered_map，未命中时模拟 IO
 static void BM_MapBackend_Mixed(benchmark::State &state) {
   const std::size_t n = static_cast<std::size_t>(state.range(0)); // 元素规模
   const std::size_t hit_ratio =
@@ -126,7 +123,6 @@ static void BM_MapBackend_Mixed(benchmark::State &state) {
                           static_cast<int64_t>(queries.size()));
 }
 
-// 布隆过滤守护的查询：先查布隆，过滤绝大部分未命中请求，再进入 unordered_map/IO
 static void BM_BloomGuardedBackend_Mixed(benchmark::State &state) {
   const std::size_t n = static_cast<std::size_t>(state.range(0)); // 元素规模
   const std::size_t hit_ratio =

@@ -15,7 +15,6 @@ struct JsonParseResult {
     std::size_t offset{0};
 };
 
-// Wrap the project-provided JSON parser.
 JsonParseResult parse_json(std::string_view input,
                            mental1104::JsonParser parser = mental1104::JsonParser::CJSON);
 

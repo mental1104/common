@@ -32,20 +32,20 @@ public:
   };
 
   EpollServer();
-  ~EpollServer() noexcept; // 析构只释放底层事件 fd，不向外抛异常；失败最多记录日志
+  ~EpollServer() noexcept;
 
   EpollServer(const EpollServer &) = delete;
   EpollServer &operator=(const EpollServer &) = delete;
 
-  void add_fd(int fd, uint32_t events, EventCallback cb = {}); // upsert：新增 fd 时必须提供 cb；已注册 fd 传空 cb 表示只改 events，传非空 cb 表示同时替换回调
-  void set_callback(int fd, EventCallback cb); // 只替换已注册 fd 的回调，不修改底层监听事件
+  void add_fd(int fd, uint32_t events, EventCallback cb = {});
+  void set_callback(int fd, EventCallback cb);
   void remove_fd(int fd);
 
-  void event_loop();                      // 阻塞循环
-  int dispatch_once(int timeout_ms = -1); // 单次分发：返回处理的事件数量
+  void event_loop();
+  int dispatch_once(int timeout_ms = -1);
 
 private:
-  void set_callback_entry(int fd, EventCallback cb); // 内部复用：只写 entries_ 里的回调，调用前由 public 接口决定 fd 是否必须已注册
+  void set_callback_entry(int fd, EventCallback cb);
   int epoll_fd_; // Linux: epoll fd; macOS: kqueue fd
   std::unordered_map<int, Entry> entries_; // key 是被监听的 fd，value 是该 fd 对应的事件掩码和回调
 };

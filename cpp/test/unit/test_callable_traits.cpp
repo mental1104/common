@@ -6,7 +6,6 @@
 
 #include "mental1104/std/callable_traits.h"
 
-/// 最小用法：推导签名，分别检查返回安全性和标准存储能力，再创建函数包装。
 TEST(CallableTraitsTest, MinimalCompleteUsage) {
     int target = 7;
     /// @return 借用 target，调用方保证其存活。
@@ -26,30 +25,20 @@ TEST(CallableTraitsTest, MinimalCompleteUsage) {
 namespace {
 /// 重载签名无法唯一自动推导。
 struct Overloaded {
-    /// @param value 输入整数。
-    /// @return 原值。
     int operator()(int value) const { return value; }
-    /// @param value 输入小数。
-    /// @return 原值。
     double operator()(double value) const { return value; }
 };
 /// 不可复制且只能右值调用的目标，通用结果分析仍然可用。
 struct RvalueOnly {
     std::unique_ptr<int> state;
-    /// @param value 输入整数。
-    /// @return 原值。
     int operator()(int value) && { return value; }
 };
 /// 签名含 noexcept 的只读调用运算符。
 struct NoexceptConst {
-    /// @param value 输入整数。
-    /// @return 原值。
     int operator()(int value) const noexcept { return value; }
 };
 /// 签名含 noexcept 的可修改状态调用运算符。
 struct NoexceptMutable {
-    /// @param value 输入整数。
-    /// @return 原值。
     int operator()(int value) noexcept { return value; }
 };
 /// 基类及派生类用于安全引用转换分析。
@@ -58,7 +47,6 @@ struct Base {};
 struct Derived : Base {};
 /// 用户转换即使可能返回稳定引用，也不在保守安全策略的证明范围。
 struct ReferenceProxy {
-    /// @return 外部引用；只作类型分析，不执行此声明。
     operator int &() const;
 };
 /// 检查无唯一签名时的 SFINAE。
@@ -71,7 +59,6 @@ struct HasSignature<T,
     : std::true_type {};
 }  // namespace
 
-/// 函数、指针、const/普通成员函数和 noexcept 签名归一化。
 TEST(CallableTraitsTest, SignatureNormalization) {
     static_assert(std::is_same<mental1104::callable_signature_t<int (&)(int)>,
                       int(int)>::value,
@@ -91,7 +78,6 @@ TEST(CallableTraitsTest, SignatureNormalization) {
         std::is_same<mental1104::callable_signature_t<std::function<void(int)>>,
             void(int)>::value,
         "std::function has a unique signature");
-#if M1104_HAS_CXX17
     static_assert(
         std::is_same<mental1104::callable_signature_t<int (*)(int) noexcept>,
             int(int)>::value,
@@ -100,7 +86,6 @@ TEST(CallableTraitsTest, SignatureNormalization) {
         std::is_same<mental1104::callable_signature_t<int(int) noexcept>,
             int(int)>::value,
         "Noexcept function types normalize");
-#endif
     static_assert(!HasSignature<Overloaded>::value,
         "Overloads require explicit signatures");
     static_assert(!HasSignature<RvalueOnly>::value,
@@ -108,7 +93,6 @@ TEST(CallableTraitsTest, SignatureNormalization) {
     EXPECT_FALSE(HasSignature<int>::value);
 }
 
-/// 返回约束保留稳定引用，拒绝值到引用、临时转换及用户定义转换。
 TEST(CallableTraitsTest, ReferenceAndValueReturnCompatibility) {
     static_assert(mental1104::is_safe_reference_conversion<Derived &,
                       const Base &>::value,
@@ -138,7 +122,6 @@ TEST(CallableTraitsTest, ReferenceAndValueReturnCompatibility) {
         std::unique_ptr<int>>::value));
 }
 
-/// 类型分析不强制左值调用、复制或允许空目标；存储能力与调用能力分别查询。
 TEST(CallableTraitsTest, SeparatesAnalysisFromStorageAndEmptyPolicy) {
     static_assert(
         !mental1104::is_callable_return_compatible<int, int (*)(), void>::value,

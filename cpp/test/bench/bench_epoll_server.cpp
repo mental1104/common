@@ -9,13 +9,11 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-// ---- 小工具 ----
 static inline void set_nonblocking(int fd) {
   int fl = fcntl(fd, F_GETFL, 0);
   fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 }
 
-// 仅用于公平对比：用 poll 实现一次“读就绪 + 读取”的路径
 static inline int poll_read_once(int rfd, int timeout_ms) {
   struct pollfd pfd {
     rfd, POLLIN, 0
@@ -36,9 +34,6 @@ static inline int poll_read_once(int rfd, int timeout_ms) {
   return 0;
 }
 
-// ---------------------------------------------------------------------
-// 1) 空轮询开销：测量 dispatch_once(0) 在“无事件”下的调用成本
-// ---------------------------------------------------------------------
 static void BM_DispatchOnce_Idle(benchmark::State &state) {
   mental1104::EpollServer srv;
   for (auto _ : state) {
@@ -48,10 +43,6 @@ static void BM_DispatchOnce_Idle(benchmark::State &state) {
 }
 BENCHMARK(BM_DispatchOnce_Idle);
 
-// ---------------------------------------------------------------------
-// 2) 读事件吞吐：每次写 1 字节到 pipe，事件驱动回调负责读取
-//    统计总读取字节数，反映事件路径吞吐
-// ---------------------------------------------------------------------
 static void BM_Epoll_Pipe_Read_1B(benchmark::State &state) {
   int fds[2];
   if (::pipe(fds) != 0) {
@@ -91,9 +82,6 @@ static void BM_Epoll_Pipe_Read_1B(benchmark::State &state) {
 }
 BENCHMARK(BM_Epoll_Pipe_Read_1B);
 
-// ---------------------------------------------------------------------
-// 3) poll 对照组：同样是每次写 1 字节，然后 poll+read；用于与 epoll/kqueue 对比
-// ---------------------------------------------------------------------
 static void BM_Poll_Pipe_Read_1B(benchmark::State &state) {
   int fds[2];
   if (::pipe(fds) != 0) {
@@ -120,9 +108,6 @@ static void BM_Poll_Pipe_Read_1B(benchmark::State &state) {
 }
 BENCHMARK(BM_Poll_Pipe_Read_1B);
 
-// ---------------------------------------------------------------------
-// 4) 回调基线：只测 std::function 调用成本，剥离内核事件系统影响
-// ---------------------------------------------------------------------
 static void BM_CallbackOnly(benchmark::State &state) {
   size_t cnt = 0;
   mental1104::EpollServer::EventCallback cb = [&](int) { ++cnt; };
@@ -171,7 +156,6 @@ static bool ensure_fd_budget_or_skip(benchmark::State &state,
   return false;
 }
 
-// 创建 N 个非阻塞 pipe，返回 {rfd[], wfd[]}
 static bool make_pipes(size_t N, std::vector<int> &rfds,
                        std::vector<int> &wfds) {
   rfds.resize(N);
@@ -197,7 +181,6 @@ static void close_pipes(std::vector<int> &rfds, std::vector<int> &wfds) {
   wfds.clear();
 }
 
-// -------- EPOLL：N个fd长期注册，仅H个fd在每轮被写入触发（稀疏活跃集） --------
 static void BM_Epoll_ManyFds_Sparse(benchmark::State &state) {
   const size_t N = static_cast<size_t>(state.range(0)); // fd 总数
   const size_t H = static_cast<size_t>(state.range(1)); // 每轮热 fd 数
@@ -259,7 +242,6 @@ BENCHMARK(BM_Epoll_ManyFds_Sparse)
     ->Args({4096, 8})
     ->Args({8192, 8});
 
-// -------- POLL：同样N个fd常驻，但每轮都要扫描N个pollfd（O(N)） --------
 static void BM_Poll_ManyFds_Sparse(benchmark::State &state) {
   const size_t N = static_cast<size_t>(state.range(0));
   const size_t H = static_cast<size_t>(state.range(1));

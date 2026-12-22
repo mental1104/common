@@ -17,21 +17,14 @@ namespace {
 /// 该辅助类型只借用外部 atomic，不拥有计数器；测试必须保证计数器生命周期
 /// 覆盖 barrier 及其所有参与线程。
 struct CountingCompletion {
-  /// 创建一个写入指定原子计数器的 completion function。
-  ///
-  /// @param count 每个 phase 完成时递增的计数器，不允许为 nullptr。
   explicit CountingCompletion(std::atomic<int> *count) : count(count) {}
 
-  /// 记录当前 phase 已完成；可由任意最后到达的参与线程调用。
   void operator()() noexcept { this->count->fetch_add(1); }
 
   /// completion function 借用的原子计数器。
   std::atomic<int> *count;
 };
 
-/// 等待线程集合中的每个线程结束。
-///
-/// @param threads 待 join 的线程集合；调用后其中所有线程均不可再次 join。
 void join_all(std::vector<std::thread> &threads) {
   for (std::size_t i = 0; i < threads.size(); ++i) {
     threads[i].join();
@@ -40,7 +33,6 @@ void join_all(std::vector<std::thread> &threads) {
 
 } // namespace
 
-/// 验证标准库实现可用时，公共别名不会继续使用 fallback 类型。
 TEST(BarrierTest, UsesStandardBarrierWhenAvailable) {
 #if M1104_HAS_STD_BARRIER
   EXPECT_TRUE((std::is_same<mental1104::barrier<CountingCompletion>,
@@ -50,7 +42,6 @@ TEST(BarrierTest, UsesStandardBarrierWhenAvailable) {
 #endif
 }
 
-/// 验证 arrival_token 满足标准要求的移动与析构能力。
 TEST(BarrierTest, ArrivalTokenMeetsStandardMoveRequirements) {
   typedef mental1104::barrier<> barrier_type;
   typedef barrier_type::arrival_token arrival_token;
@@ -62,7 +53,6 @@ TEST(BarrierTest, ArrivalTokenMeetsStandardMoveRequirements) {
   EXPECT_TRUE(std::is_destructible<arrival_token>::value);
 }
 
-/// 验证单参与者屏障可以连续完成多个 phase，而不会残留上一轮状态。
 TEST(BarrierTest, SingleParticipantCanReuseBarrier) {
   mental1104::barrier<> barrier(1);
 
@@ -71,7 +61,6 @@ TEST(BarrierTest, SingleParticipantCanReuseBarrier) {
   barrier.arrive_and_wait();
 }
 
-/// 验证任一参与者都不能在所有线程到达当前 phase 前继续执行。
 TEST(BarrierTest, AllParticipantsMeetBeforeContinuing) {
   const int worker_count = 4;
   std::atomic<int> arrived(0);
@@ -99,7 +88,6 @@ TEST(BarrierTest, AllParticipantsMeetBeforeContinuing) {
   EXPECT_EQ(worker_count, passed.load());
 }
 
-/// 验证 barrier 可跨多个 phase 复用，并发布屏障前的普通内存写入。
 TEST(BarrierTest, ReusesAcrossPhasesAndPublishesWrites) {
   const int worker_count = 4;
   const int phase_count = 64;
@@ -135,7 +123,6 @@ TEST(BarrierTest, ReusesAcrossPhasesAndPublishesWrites) {
   EXPECT_TRUE(observed_values.load());
 }
 
-/// 验证 completion 每个 phase 恰好执行一次，且越过屏障后对所有线程可见。
 TEST(BarrierTest, CompletionRunsOncePerPhaseAndIsVisible) {
   const int worker_count = 4;
   const int phase_count = 64;
@@ -164,7 +151,6 @@ TEST(BarrierTest, CompletionRunsOncePerPhaseAndIsVisible) {
   EXPECT_EQ(phase_count, completion_count.load());
 }
 
-/// 验证 arrive() 与 wait() 可以分离，并通过移动 token 连接两次操作。
 TEST(BarrierTest, ArriveAndWaitCanBeSeparated) {
   mental1104::barrier<> barrier(2);
   std::atomic<bool> worker_passed(false);
@@ -182,7 +168,6 @@ TEST(BarrierTest, ArriveAndWaitCanBeSeparated) {
   EXPECT_TRUE(worker_passed.load());
 }
 
-/// 验证一次 arrive(update) 可以代表多个参与者的到达计数。
 TEST(BarrierTest, ArriveAcceptsMultipleUpdates) {
   mental1104::barrier<> barrier(3);
   std::atomic<bool> worker_passed(false);
@@ -200,7 +185,6 @@ TEST(BarrierTest, ArriveAcceptsMultipleUpdates) {
   EXPECT_TRUE(worker_passed.load());
 }
 
-/// 验证 arrive_and_drop() 同时完成当前到达并减少后续 phase 的参与者数量。
 TEST(BarrierTest, ArriveAndDropChangesFollowingPhases) {
   std::atomic<int> completion_count(0);
   mental1104::barrier<CountingCompletion> barrier(
@@ -224,7 +208,6 @@ TEST(BarrierTest, ArriveAndDropChangesFollowingPhases) {
   EXPECT_EQ(2, completion_count.load());
 }
 
-/// 验证频繁主动让出 CPU 时，多 phase 状态仍不会丢失通知或重复完成。
 TEST(BarrierTest, SurvivesSchedulingJitterAcrossManyPhases) {
   const int worker_count = 8;
   const int phase_count = 128;

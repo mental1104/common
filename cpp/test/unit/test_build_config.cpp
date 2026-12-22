@@ -9,7 +9,6 @@
 #include <future>
 #include <gtest/gtest.h>
 
-/// 未传播 target 编译宏时，公共头仍须取得与库一致的条件基类布局。
 TEST(CompiledBuildConfig,
      HeadersRecoverExecutorLayoutWithoutTargetDefinitions) {
 #if M1104_BUILD_HAS_ASYNC_SIMPLE

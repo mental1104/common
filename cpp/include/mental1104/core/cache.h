@@ -30,8 +30,8 @@ template <typename H, typename K, typename = void>
 struct IsHashable : std::false_type {};
 template <typename H, typename K>
 struct IsHashable<H, K,
-    typename detail::callable_void<decltype(std::declval<const H&>()(
-        std::declval<const K&>()))>::type>
+    std::void_t<decltype(std::declval<const H&>()(
+        std::declval<const K&>()))>>
     : std::is_convertible<decltype(std::declval<const H&>()(
                               std::declval<const K&>())),
           std::size_t> {};
@@ -107,7 +107,6 @@ E select_equal(E equal) {
     return equal;
 }
 
-/// 只校验确有空状态的类型，不要求普通函数对象支持 bool 转换。
 template <typename F>
 void validate_callable(const F&) {}
 template <typename R, typename... A>
@@ -116,14 +115,12 @@ void validate_callable(R (*function)(A...)) {
         throw std::invalid_argument(
             "cache callable is a null function pointer");
 }
-#if M1104_HAS_CXX17
 template <typename R, typename... A>
 void validate_callable(R (*function)(A...) noexcept) {
     if (!function)
         throw std::invalid_argument(
             "cache callable is a null function pointer");
 }
-#endif
 template <typename R, typename... A>
 void validate_callable(const std::function<R(A...)>& function) {
     if (!function)
@@ -471,20 +468,6 @@ FunctionCache<P, F, X, H, E> make_function_cache(
 }
 }  // namespace cache_detail
 
-/// 函数缓存拥有 Callable；默认容量 128，容量 0 禁用缓存。make_cache 无限容量。
-/// @code
-/// auto cached = make_lru_cache(compute);
-/// auto bounded = make_lfu_cache(256, compute);
-/// auto by_id = make_lru_cache(compute, extract_id); // 省略容量，自动选择
-/// Hash/Equal。
-/// @endcode
-/// Extractor 接收移动前的 const 参数，返回拥有数据的可复制键；可继续传入
-/// Hash、Equal。tuple 键默认 TupleHash，其余默认 std::hash<Key>，Equal 默认
-/// std::equal_to<Key>。重载函数须先用明确函数指针、明确参数类型的 Lambda
-/// 或调用方主动提供的 std::function 消除歧义；工厂保存 Callable 具体类型。
-/// 空函数指针或空 std::function 在构造时抛 std::invalid_argument。
-/// 返回对象只能移动；结果必须是可复制的非引用、非 void 值。
-/// 命中、异常、重入和管理语义见内部统一包装层的契约注释。
 template <typename F, typename X = cache_detail::TupleKey,
     typename H = cache_detail::DefaultHash,
     typename E = cache_detail::DefaultEqual>

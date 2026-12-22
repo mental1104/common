@@ -10,22 +10,15 @@ namespace {
 /// 线程池可以持有不可复制任务；公共结果分析不能继承 Timed 的复制策略。
 struct MoveOnlyTask {
     std::unique_ptr<int> value{new int(7)};
-    /// @return 独占资源保存的整数，不转移资源。
     int operator()() { return *this->value; }
 };
-/// 新标准的线程池 apply 分支允许右值限定任务；旧 bind 分支不扩大能力。
+/// 线程池以右值调用已转入的任务。
 struct RvalueTask {
-    /// @return 固定结果，用来核对右值调用类别。
     int operator()() && { return 11; }
 };
-/// 用 noexcept 声明验证各标准及安装头的签名归一化。
-/// @param value 输入整数。
-/// @return 输入增加一后的值。
 int increment(int value) noexcept { return value + 1; }
 }  // namespace
 
-/// 独立消费公开头与已编译实现，验证类型推导和两个组件的调用语义。
-/// @return 全部契约成立时为零，否则为失败阶段的非零编号。
 int main() {
     static_assert(
         std::is_same<mental1104::invoke_result_t<MoveOnlyTask>, int>::value,
@@ -42,11 +35,9 @@ int main() {
     if (result.get() != 7) {
         return 1;
     }
-#if M1104_HAS_CXX17
     if (pool.submit(RvalueTask()).get() != 11) {
         return 3;
     }
-#endif
     int notifications = 0;
     /// @param event 当前同步借用事件，计数验证组件仍能发送通知。
     auto timed = mental1104::make_timed(increment,

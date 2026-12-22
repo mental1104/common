@@ -5,19 +5,12 @@
 #include "mental1104/log.h"
 #include "mental1104/random.h"
 
-/// 保存连接与键，生成本锁对象的持有者标记。
-/// @param redis 调用期间可用的非空共享连接，本对象保存共享所有权。
-/// @param key 锁键的只读名称，本对象保存副本。
 RedisLock::RedisLock(std::shared_ptr<Redis> redis, const std::string &key)
     : redis_(redis), key_(key), locked_(false) {
     // 生成一个唯一的锁值，用于后续判断当前客户端是否持有锁
     this->value_ = this->generate_unique_value();
 }
 
-/// 使用 SET NX PX 获取锁并保留后端错误；SingleFlight 通过友元调用此入口。
-/// @param expire 锁租期，单位为毫秒。
-/// @return 获取成功为 true；正常锁竞争为 false。
-/// @throws sw::redis::Error Redis 命令失败，交由调用方选择故障策略。
 bool RedisLock::try_lock_or_throw(std::chrono::milliseconds expire) {
     const bool acquired = this->redis_->set(
         this->key_, this->value_, expire, UpdateType::NOT_EXIST);
@@ -27,9 +20,6 @@ bool RedisLock::try_lock_or_throw(std::chrono::milliseconds expire) {
     return acquired;
 }
 
-/// 普通锁入口保留吞掉 Redis 错误的历史契约，不改变 SingleFlight 的异常语义。
-/// @param expire 锁租期，单位为毫秒。
-/// @return 获取成功为 true；竞争失败或 Redis 错误为 false。
 bool RedisLock::try_lock_impl(std::chrono::milliseconds expire) {
     try {
         return this->try_lock_or_throw(expire);
@@ -41,7 +31,6 @@ bool RedisLock::try_lock_impl(std::chrono::milliseconds expire) {
     }
 }
 
-/// 通过 Lua 校验持有者后删除锁键，未持锁时直接返回；失败只记录诊断。
 void RedisLock::unlock() {
     try {
         this->unlock_or_throw();
@@ -50,7 +39,6 @@ void RedisLock::unlock() {
     }
 }
 
-/// 先清除本地标记，避免命令结果未确定时在析构阶段重复提交。
 void RedisLock::unlock_or_throw() {
     if (!this->locked_) return;
     this->locked_ = false;
@@ -75,7 +63,6 @@ void RedisLock::unlock_or_throw() {
     }
 }
 
-/// 尽力释放持有的锁，不让异常离开析构函数。
 RedisLock::~RedisLock() {
     try {
         this->unlock();
@@ -84,14 +71,10 @@ RedisLock::~RedisLock() {
     }
 }
 
-/// 为当前锁生成随机持有者标记。
-/// @return 独立的随机十六进制字符串。
 std::string RedisLock::generate_unique_value() {
     return mental1104::random_hex<>(2);
 }
 
-/// 根据 REDIS_HOST/REDIS_PORT/REDISCLI_AUTH 创建连接并 ping 验证。
-/// @return 连接的共享所有权；缺环境或 Redis 错误时为空。端口转换异常保持传播。
 std::shared_ptr<Redis> create_redis_from_env() {
     // std::getenv 从进程环境取变量，未设置时返回 nullptr/NULL；C 和 C++
     // 共用这个接口。缺失必需的 host/port 就直接返回 nullptr（未设置默认值）。

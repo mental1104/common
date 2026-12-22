@@ -16,25 +16,14 @@ protected:
   int binary_precision;  // 沿用既有换算得到的 MPFR 精度参数。
 
 public:
-  /// 保存精度，并沿用既有的 MPFR 默认精度设置。
-  /// @param precision 十进制精度参数；构造会更新 high_precision 的默认精度。
   explicit InfiniteDecimalCalculator(int precision);
 
-  /// 按具体计算器的算法生成数值。
-  /// @return 按当前精度计算的高精度值。
   virtual high_precision operator()() const = 0;
 
-  /// 计算并按配置精度生成固定小数格式。
-  /// @return 独立的十进制字符串。
   std::string to_string() const;
 
-  /// 计算结果并截取小数区间，沿用 std::string::substr 的异常行为。
-  /// @param start 相对小数点的起始偏移。
-  /// @param length 要截取的字符数。
-  /// @return 独立子串；没有小数点时为空。
   std::string getDecimalSubstring(int start, int length) const;
 
-  /// 通过基类指针销毁具体计算器，无额外资源清理。
   virtual ~InfiniteDecimalCalculator() = default; // GCOVR_EXCL_LINE
 };
 
@@ -43,8 +32,6 @@ class ECalculator : public InfiniteDecimalCalculator {
 public:
   using InfiniteDecimalCalculator::InfiniteDecimalCalculator;
 
-  /// 执行与配置精度对应次数的级数迭代。
-  /// @return 计算得到的高精度 e 值。
   high_precision operator()() const override;
 };
 
@@ -53,8 +40,6 @@ class FixedPointCalculator : public InfiniteDecimalCalculator {
 public:
   using InfiniteDecimalCalculator::InfiniteDecimalCalculator;
 
-  /// 按配置精度对应的次数迭代 cos。
-  /// @return 迭代得到的高精度不动点值。
   high_precision operator()() const override;
 };
 
@@ -63,7 +48,5 @@ class PiCalculator : public InfiniteDecimalCalculator {
 public:
   using InfiniteDecimalCalculator::InfiniteDecimalCalculator;
 
-  /// 按配置精度对应的次数执行圆周率迭代。
-  /// @return 计算得到的高精度 pi 值。
   high_precision operator()() const override;
 };

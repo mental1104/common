@@ -9,9 +9,6 @@
 namespace json_consumer {
 namespace {
 #if M1104_HAS_JSON_CJSON || M1104_HAS_JSON_RAPIDJSON || M1104_HAS_JSON_NLOHMANN
-/// 用借用解析器产生独立文档，检查调用方模型、移动与编解码边界。
-/// @param parser 借用的后端无关解析入口。
-/// @return 调用方模板、加载/序列化往返及移动后视图均有效时为 true。
 bool verify_parser(const mental1104::IJsonParser &parser) {
     // 独立翻译单元也必须链接公共错误路径，最低标准不能只覆盖正常分派。
     const auto empty = parser.parse(mental1104::string_view{});
@@ -66,8 +63,6 @@ bool verify_parser(const mental1104::IJsonParser &parser) {
 #endif
 }  // namespace
 
-/// 对每个已构建后端运行同一组消费端场景，不依赖 GoogleTest 的编译标准。
-/// @return 默认后端契约及所有已启用后端均通过时为 true。
 bool verify() {
     // 按库实际标准验证默认参数，关闭 cJSON 时也不能静默切换到另一后端。
     const auto loaded = mental1104::load_json("{}");

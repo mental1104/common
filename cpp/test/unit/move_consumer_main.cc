@@ -3,7 +3,6 @@
 
 #include "move_consumer.h"
 
-/// 最小完整消费：准备并关闭源，公开移动、跨 TU 核验及回收；返回 0 表示通过。
 int main() {
     const std::string source = "m1104-move-consumer-source.bin",
                       target = "m1104-move-consumer-target.bin";

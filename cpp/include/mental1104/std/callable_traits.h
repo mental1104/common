@@ -9,12 +9,6 @@
 
 namespace mental1104 {
 namespace detail {
-/// C++11 的替换检测容器，避免要求 C++17 的 std::void_t。
-template <typename...>
-struct callable_void {
-    using type = void;
-};
-
 /// 用所指类型的指针转换检测直接引用关系，保留 void/函数类型的合法查询。
 template <typename T>
 using referent_pointer_t =
@@ -45,7 +39,6 @@ template <typename C, typename R, typename... Args>
 struct callable_signature_impl<R (C::*)(Args...) const, void>
     : callable_signature_impl<R(Args...)> {};
 
-#if M1104_HAS_CXX17
 /// noexcept 成为类型一部分后仍归一化为 std::function 可使用的普通签名。
 template <typename R, typename... Args>
 struct callable_signature_impl<R(Args...) noexcept, void>
@@ -62,12 +55,11 @@ struct callable_signature_impl<R (C::*)(Args...) noexcept, void>
 template <typename C, typename R, typename... Args>
 struct callable_signature_impl<R (C::*)(Args...) const noexcept, void>
     : callable_signature_impl<R(Args...)> {};
-#endif
 
 /// 唯一非模板 operator() 的对象复用成员函数指针分析；不规定实际调用类别。
 template <typename T>
 struct callable_signature_impl<T,
-    typename callable_void<decltype(&T::operator())>::type>
+    std::void_t<decltype(&T::operator())>>
     : callable_signature_impl<decltype(&T::operator())> {};
 }  // namespace detail
 
@@ -111,7 +103,7 @@ struct callable_return_check : std::false_type {};
 /// 以调用方提供的精确 F/Args 类别检测返回值；不添加 decay 或左值引用。
 template <typename R, typename F, typename... Args>
 struct callable_return_check<R, F,
-    typename callable_void<invoke_result_t<F, Args...>>::type, Args...>
+    std::void_t<invoke_result_t<F, Args...>>, Args...>
     : is_return_compatible<invoke_result_t<F, Args...>, R> {};
 }  // namespace detail
 
