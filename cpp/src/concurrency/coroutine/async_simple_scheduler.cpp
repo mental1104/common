@@ -1,7 +1,32 @@
 #include "mental1104/concurrency/coroutine/async_simple_scheduler.h"
 
 #if M1104_HAS_CXX20 && defined(M1104_HAS_ASYNC_SIMPLE)
+#include "mental1104/concurrency/thread/thread_pool_executor.h"
+
 namespace mental1104 {
+namespace {
+class PoolAdapter final : public async_simple::Executor {
+public:
+  explicit PoolAdapter(std::shared_ptr<ThreadPoolExecutor> pool)
+      : pool_(std::move(pool)) {
+    if (!this->pool_)
+      throw std::invalid_argument("missing thread pool");
+  }
+
+  bool schedule(Func func) override {
+    this->pool_->execute(std::move(func));
+    return true;
+  }
+
+private:
+  std::shared_ptr<ThreadPoolExecutor> pool_;
+};
+} // namespace
+
+AsyncSimpleCoroutineScheduler::AsyncSimpleCoroutineScheduler(
+    std::shared_ptr<ThreadPoolExecutor> exec)
+    : AsyncSimpleCoroutineScheduler(std::make_shared<PoolAdapter>(std::move(exec))) {}
+
 
 AsyncSimpleCoroutineScheduler::AsyncSimpleCoroutineScheduler(
     std::shared_ptr<async_simple::Executor> exec)

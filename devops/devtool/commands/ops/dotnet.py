@@ -193,19 +193,20 @@ def clean(env: Mapping[str, str]) -> None:
 def install(env: Mapping[str, str]) -> None:
     feed_dir = _local_feed_dir(env)
     feed_dir.mkdir(parents=True, exist_ok=True)
-    run(
-        [
-            _dotnet(env),
-            "pack",
-            str(DOTNET_DIR / "src" / "Mental1104" / "Mental1104.csproj"),
-            "--configuration",
-            _config(env),
-            "--output",
-            str(feed_dir),
-        ],
-        env=env,
-        cwd=DOTNET_DIR,
-    )
+    for project in ("Mental1104", "Mental1104.Platform"):
+        run(
+            [
+                _dotnet(env),
+                "pack",
+                str(DOTNET_DIR / "src" / project / f"{project}.csproj"),
+                "--configuration",
+                _config(env),
+                "--output",
+                str(feed_dir),
+            ],
+            env=env,
+            cwd=DOTNET_DIR,
+        )
 
 
 def uninstall(env: Mapping[str, str]) -> None:

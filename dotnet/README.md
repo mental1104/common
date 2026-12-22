@@ -1,10 +1,14 @@
 # .NET 工具库
 
+## 核心与扩展
+
+核心项目 `src/Mental1104/Mental1104.csproj` 只使用 .NET 基础类库。使用文件移动时另行引用 `Mental1104.Platform` 包或 `src/Mental1104.Platform/Mental1104.Platform.csproj`。原命名空间 `Mental1104.Files` 保持不变。
+
 ## 文件与路径移动
 
 | 类别 | 名称 | 类型 | 定义 / 命名空间 | 用途 |
 |---|---|---|---|---|
-| 文件处理 | `FileOperations.MoveFile` | 静态方法 | `src/Mental1104/Files/FileOperations.cs`；`Mental1104.Files` | 文件、目录和链接移动，失败走统一错误通道 |
+| 文件处理 | `FileOperations.MoveFile` | 静态方法 | `src/Mental1104.Platform/Files/FileOperations.cs`；`Mental1104.Files` | 文件、目录和链接移动，失败走统一错误通道 |
 
 ```csharp
 using Mental1104.Files;

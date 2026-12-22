@@ -9,14 +9,8 @@
 #include <memory>
 #include <type_traits>
 
-#if defined(M1104_HAS_ASYNC_SIMPLE)
-#include "async_simple/Executor.h"
-#endif
-
-#include "mental1104/concurrency/coroutine/async_simple_scheduler.h"
 #include "mental1104/concurrency/coroutine/coroutine_scheduler.h"
 #include "mental1104/concurrency/executor.h"
-#include "mental1104/concurrency/thread/boost_asio_executor.h"
 #include "mental1104/concurrency/thread/thread_pool_executor.h"
 #include "mental1104/concurrency/thread/thread_util.h"
 
@@ -37,18 +31,10 @@ Scheduler make_scheduler(ExecutorAdapter &exec,
     return Scheduler(exec, workers);
   } else if constexpr (std::is_constructible_v<Scheduler, ExecRef>) {
     return Scheduler(exec);
-  }
-#if defined(M1104_HAS_ASYNC_SIMPLE)
-  else if constexpr (std::is_constructible_v<
-                         Scheduler, std::shared_ptr<async_simple::Executor>>) {
-    static_assert(std::is_base_of_v<async_simple::Executor, ExecutorAdapter>,
-                  "ExecutorAdapter must derive async_simple::Executor for this "
-                  "scheduler");
-    return Scheduler(
-        std::static_pointer_cast<async_simple::Executor>(exec_ptr));
-  }
-#endif
-  else {
+  } else if constexpr (std::is_constructible_v<
+                           Scheduler, std::shared_ptr<ExecutorAdapter>>) {
+    return Scheduler(exec_ptr);
+  } else {
     static_assert(sizeof(Scheduler) == 0,
                   "Unsupported scheduler constructor for MnCoroutinePoolT");
   }
@@ -56,9 +42,6 @@ Scheduler make_scheduler(ExecutorAdapter &exec,
 
 } // namespace detail
 
-// ExecutorAdapter: 把底层线程池封装到内部、实现 IExecutor（以及可选的
-// async_simple::Executor） Scheduler: 协程调度器类型，需实现
-// ICoroutineScheduler 接口
 template <class ExecutorAdapter, class Scheduler = BasicCoroutineScheduler>
 class MnCoroutinePoolT {
 public:
@@ -89,22 +72,6 @@ private:
 // 默认实现：自研 ThreadPool + Basic 调度
 using MnCoroutinePool =
     MnCoroutinePoolT<ThreadPoolExecutor, BasicCoroutineScheduler>;
-
-#if defined(M1104_HAS_ASYNC_SIMPLE)
-// 自研 ThreadPool + async_simple 调度
-using MnCoroutinePoolAsyncSimple =
-    MnCoroutinePoolT<ThreadPoolExecutor, AsyncSimpleCoroutineScheduler>;
-#endif
-
-// Boost.Asio 线程池 + Basic 调度
-using BoostMnCoroutinePool =
-    MnCoroutinePoolT<BoostAsioExecutor, BasicCoroutineScheduler>;
-
-#if defined(M1104_HAS_ASYNC_SIMPLE)
-// Boost.Asio 线程池 + async_simple 调度
-using BoostMnCoroutinePoolAsyncSimple =
-    MnCoroutinePoolT<BoostAsioExecutor, AsyncSimpleCoroutineScheduler>;
-#endif
 
 } // namespace mental1104
 

@@ -55,6 +55,14 @@ jobs:
           submodules: false
           fetch-depth: 0
 
+      - name: Verify standalone core
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/core" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/installed"
+          cmake --build "$RUNNER_TEMP/core"
+          ctest --test-dir "$RUNNER_TEMP/core" -L unit --output-on-failure
+          cmake --install "$RUNNER_TEMP/core"
+          "$CXX" -std=c++"$CXX_STD" -pthread -I"$RUNNER_TEMP/installed/include" cpp/test/unit/linkage/core_consumer.cc "$RUNNER_TEMP/installed/lib/libmental1104_core.a" -o "$RUNNER_TEMP/use-core"
+          "$RUNNER_TEMP/use-core"
       - name: Init submodules (sparse Boost)
         run: |
           python3 -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"

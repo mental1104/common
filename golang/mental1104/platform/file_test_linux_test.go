@@ -1,6 +1,6 @@
 //go:build linux
 
-package mental1104
+package platform
 
 import (
 	"os"

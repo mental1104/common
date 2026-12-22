@@ -1,13 +1,21 @@
-//! 统一错误定义（后续模块可复用）
-use thiserror::Error;
+//! 统一错误定义
+use std::fmt;
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum MentalError {
-    #[error("invalid input: {0}")]
     InvalidInput(String),
-
-    #[error("not found")]
     NotFound,
 }
+
+impl fmt::Display for MentalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInput(input) => write!(f, "invalid input: {input}"),
+            Self::NotFound => f.write_str("not found"),
+        }
+    }
+}
+
+impl std::error::Error for MentalError {}
 
 pub type Result<T> = std::result::Result<T, MentalError>;

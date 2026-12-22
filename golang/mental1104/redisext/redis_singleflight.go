@@ -1,4 +1,4 @@
-package mental1104
+package redisext
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"time"
 
+	"github.com/mental1104/common/golang/mental1104"
 	redis "github.com/redis/go-redis/v9"
 )
 
@@ -88,7 +89,7 @@ type coordinatedValue[V any] struct {
 }
 
 type RedisSingleFlight[V any] struct {
-	local      SingleFlightGroup[string, coordinatedValue[V]]
+	local      mental1104.SingleFlightGroup[string, coordinatedValue[V]]
 	cacheGet   RedisCacheGet[V]
 	cacheSet   RedisCacheSet[V]
 	staleGet   RedisCacheGet[V]
@@ -153,7 +154,7 @@ func (s *RedisSingleFlight[V]) GetOrLoad(
 	loader func(context.Context) (V, error),
 ) (RedisSingleFlightResult[V], error) {
 	if ctx == nil {
-		return RedisSingleFlightResult[V]{}, ErrSingleFlightNilContext
+		return RedisSingleFlightResult[V]{}, mental1104.ErrSingleFlightNilContext
 	}
 	if key == "" {
 		return RedisSingleFlightResult[V]{}, errors.New("singleflight: key must not be empty")

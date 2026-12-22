@@ -3,36 +3,19 @@ install(DIRECTORY include/mental1104 DESTINATION include)
 # 显式登记主库实现，独立模块和共享对象由各自的构建目标管理。
 add_library(mental1104 SHARED
   src/c_api/c_api_raii.cpp
-  src/cache/bloom_filter.cpp
-  src/concurrency/thread/thread_pool_executor.cpp
-  src/concurrency/thread/thread_util.cpp
-  src/debug/timed.cpp
+  $<TARGET_OBJECTS:m1104_portable>
+  $<TARGET_OBJECTS:m1104_backoff>
   src/file/move.cpp
-  src/logging/log.cpp
-  src/math/random.cpp
   src/network/epoll_server.cpp
   src/network/mdns.cpp
   src/os/filesystem.cpp
   src/os/move.cpp
   src/os/operating_system.cpp
-  src/string/string_utils.cpp
 )
 target_compile_features(mental1104 PUBLIC cxx_std_17)
-
-if(CMAKE_CXX_STANDARD GREATER_EQUAL 20)
-  target_sources(mental1104 PRIVATE
-    src/concurrency/coroutine/coroutine_scheduler.cpp
-    src/concurrency/coroutine/task.cpp)
-  if(HAVE_ASYNC_SIMPLE AND TARGET ASYNC_SIMPLE::headers)
-    target_sources(mental1104 PRIVATE src/concurrency/coroutine/async_simple_scheduler.cpp)
-  endif()
+if(CMAKE_CXX_STANDARD GREATER_EQUAL 20 AND HAVE_ASYNC_SIMPLE AND TARGET ASYNC_SIMPLE::headers)
+  target_sources(mental1104 PRIVATE src/concurrency/coroutine/async_simple_scheduler.cpp)
 endif()
-
-# 退避实现由主库和独立 HTTP 库复用。
-add_library(m1104_backoff OBJECT src/resilience/exponential_backoff.cpp)
-target_include_directories(m1104_backoff PRIVATE "${PROJECT_SOURCE_DIR}/include")
-set_target_properties(m1104_backoff PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_sources(mental1104 PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
 
 if(WIN32)
   target_sources(mental1104 PRIVATE src/os/windows/filesystem.cpp src/os/windows/move.cpp)
@@ -114,10 +97,10 @@ if(M1104_HAS_HIGH_PRECISION)
   # 公共 high_precision 返回类型的析构也可能在消费端调用 MPFR/GMP。
   target_link_libraries(mental1104 PUBLIC "${M1104_MPFR_LIBRARY}" "${M1104_GMP_LIBRARY}")
 endif()
-if(M1104_BOOST_INCLUDE_DIR)
+if(M1104_HAS_BOOST_ASIO)
   target_include_directories(mental1104 PUBLIC "${M1104_BOOST_INCLUDE_DIR}")
 endif()
-if(M1104_HAS_BOOST_ASIO OR M1104_HAS_HIGH_PRECISION OR M1104_HAS_JSON)
+if(M1104_HAS_BOOST_ASIO OR M1104_HAS_HIGH_PRECISION)
   # 稀疏 Boost 由多个真实 include 根组成，不能安装根目录中不存在的聚合头树。
   # 同时向 target 消费端传播这些根，避免静默改用开发机的另一版 Boost。
   file(GLOB _m1104_boost_header_roots "${PROJECT_SOURCE_DIR}/lib/boost/libs/*/include/boost")

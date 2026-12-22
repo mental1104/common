@@ -76,8 +76,7 @@ if(NOT M1104_HAS_HIGH_PRECISION)
   list(APPEND M1104_SKIP_TESTS test_high_precision_decimal)
 endif()
 if(NOT M1104_HAS_BOOST_ASIO)
-  list(APPEND M1104_SKIP_TESTS test_boost_mn_coroutine_pool
-    test_mn_coroutine_pool test_mn_coroutine_pool_async_simple)
+  list(APPEND M1104_SKIP_TESTS test_boost_mn_coroutine_pool)
 endif()
 if (WIN32)
   # Windows runners lack mpfr/gmp/pthread; skip unsupported tests

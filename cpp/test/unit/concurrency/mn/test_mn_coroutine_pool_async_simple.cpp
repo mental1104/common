@@ -3,7 +3,10 @@
 #include <iostream>
 #include <thread>
 
-#include "mental1104/concurrency/mn/mn_coroutine_pool.h"
+#include "mental1104/concurrency/mn/async_simple_mn_coroutine_pool.h"
+#if M1104_HAS_BOOST_ASIO
+#include "mental1104/concurrency/mn/boost_mn_coroutine_pool.h"
+#endif
 
 #if __cplusplus < 202002L
 #error                                                                         \
@@ -42,6 +45,7 @@ TEST(MnCoroutinePoolAsyncSimpleTest, ExecutesAllSteps) {
   EXPECT_EQ(counter.load(std::memory_order_relaxed), coro_count * steps);
 }
 
+#if M1104_HAS_BOOST_ASIO
 TEST(BoostMnCoroutinePoolAsyncSimpleTest, ExecutesAllSteps) {
   const int thread_count = 4;
   const int coro_count = 10;
@@ -58,6 +62,7 @@ TEST(BoostMnCoroutinePoolAsyncSimpleTest, ExecutesAllSteps) {
   EXPECT_EQ(counter.load(std::memory_order_relaxed), coro_count * steps);
 }
 
+#endif
 #else
 
 TEST(MnCoroutinePoolAsyncSimpleTest, SkipIfNoAsyncSimple) {

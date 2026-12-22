@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\\..\\src\\Mental1104\\Mental1104.csproj" />
+    <ProjectReference Include="..\\..\\src\\Mental1104.Platform\\Mental1104.Platform.csproj" />
   </ItemGroup>
 
 </Project>

@@ -8,6 +8,14 @@
 
 #if M1104_HAS_CXX20
 
+namespace mental1104 {
+#if defined(M1104_HAS_ASYNC_SIMPLE)
+constexpr bool kHasAsyncSimple = true;
+#else
+constexpr bool kHasAsyncSimple = false;
+#endif
+} // namespace mental1104
+
 #if defined(M1104_HAS_ASYNC_SIMPLE)
 
 #include "async_simple/Executor.h"
@@ -20,12 +28,16 @@
 
 namespace mental1104 {
 
+class ThreadPoolExecutor;
+
 // 使用 async_simple::Executor 适配 ICoroutineScheduler
 /// 通过 async_simple 执行器恢复任务，并维护待完成计数与等待条件。
 class AsyncSimpleCoroutineScheduler : public ICoroutineScheduler {
 public:
   explicit AsyncSimpleCoroutineScheduler(
       std::shared_ptr<async_simple::Executor> exec);
+
+  explicit AsyncSimpleCoroutineScheduler(std::shared_ptr<ThreadPoolExecutor> exec);
 
   void spawn_task(Task t) override;
 

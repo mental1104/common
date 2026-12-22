@@ -1,10 +1,10 @@
 # WALKTHROUGH: done 2026-01-11
-# 脚本概述：递归扫描 mental1104 包, 收集公开符号, 区分安全/风险模块, 生成带直接导入与惰性导出的 __init__.py;
+# 脚本概述：递归扫描 mental1104 包, 收集公开符号, 生成按需导出的 __init__.py;
 # 处理重名决策与 import * 的 __all__, 并生成惰性 __getattr__/__dir__ 实现
 import ast
 import os
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Tuple
 
 PKG = "mental1104"
 # resolve() 获取当前文件绝对路径; parent 为其所在目录; "/" 左为 Path/PurePath, 右为路径片段(str/Path-like), 用于拼接; 最后附加包名
@@ -16,13 +16,12 @@ class ModuleInfo:
     # __slots__ 限定实例属性集合, 禁止动态新增并减少拼写错误
     # 定义 __slots__ 默认移除实例 __dict__, 除非 slots 包含 '__dict__'
     # 或继承自仍保留 __dict__ 的基类; 去掉 __dict__ 可节省内存并提升属性访问
-    __slots__ = ("file", "module", "names", "risk")
+    __slots__ = ("file", "module", "names")
 
-    def __init__(self, module: str, file: Path, names: List[str], risk: bool):
+    def __init__(self, module: str, file: Path, names: List[str]):
         self.module = module
         self.file = file
         self.names = names
-        self.risk = risk
 
 
 def collect_public_names(file_path: Path) -> List[str]:
@@ -55,28 +54,6 @@ def collect_public_names(file_path: Path) -> List[str]:
     return sorted(set(names))  # 汇总顶层同步/异步函数、类与全局变量, 忽略以下划线开头
 
 
-def detect_risk_imports(file_path: Path) -> bool:
-    """检测该模块是否在顶层 import 了 mental1104（或 from mental1104 import ...）。
-    这类模块作为『风险模块』, 避免在包初始化时直接导入, 以规避循环依赖。"""
-    with file_path.open("r", encoding="utf-8") as f:
-        try:
-            tree = ast.parse(f.read(), filename=str(file_path))
-        except SyntaxError:
-            return False
-    for node in tree.body:
-        if isinstance(node, ast.Import):  # 检测 import xxx 语句
-            for alias in node.names:
-                if alias.name == PKG or alias.name.startswith(PKG + "."):
-                    return True
-        elif (
-            isinstance(node, ast.ImportFrom)
-            and node.module
-            and (node.module == PKG or node.module.startswith(PKG + "."))
-        ):  # 检测 from xxx import ... 语句
-            return True
-    return False
-
-
 def walk_modules(base_dir: Path) -> List[ModuleInfo]:
     out: List[ModuleInfo] = []
     for dirpath, dirnames, filenames in os.walk(
@@ -103,8 +80,7 @@ def walk_modules(base_dir: Path) -> List[ModuleInfo]:
             # 无公开符号的模块直接跳过, 避免在 __init__.py 导出空条目
             if not names:
                 continue
-            risk = detect_risk_imports(file_path)  # 判断模块顶层是否导入 mental1104, 用于标记风险
-            out.append(ModuleInfo(module_path, file_path, names, risk))
+            out.append(ModuleInfo(module_path, file_path, names))
     # 模块路径排序, 跨平台稳定
     out.sort(key=lambda m: m.module)  # 默认按模块名升序; 若需降序可加 reverse=True
     return out
@@ -140,32 +116,6 @@ def generate_init(mods: List[ModuleInfo]) -> str:
     # 计算全局提供者（重名稳定决策）
     export_map, dups = choose_providers(mods)
 
-    # 将 name 分配回对应模块, 只保留被选中的提供者
-    chosen_per_mod: Dict[str, List[str]] = {}
-    for name, mod in export_map.items():  # 以模块为 key, 把最终导出名回填到该模块列表
-        chosen_per_mod.setdefault(mod, []).append(name)
-
-    # 按模块内部名字字典序
-    for mod in list(chosen_per_mod.keys()):
-        chosen_per_mod[mod] = sorted(chosen_per_mod[mod])  # 对每个模块内的导出名排序
-
-    # 区分『安全模块』与『风险模块』
-    risk_modules: Set[str] = {mi.module for mi in mods if mi.risk}
-    safe_modules: Set[str] = set(chosen_per_mod.keys()) - risk_modules
-
-    # 生成直接导入行（仅安全模块）
-    direct_import_lines: List[str] = []
-    for mod in sorted(safe_modules):
-        names = chosen_per_mod[mod]
-        if names:
-            direct_import_lines.append(f"from {mod} import {', '.join(names)}")
-
-    # 惰性映射（仅风险模块）
-    lazy_items = []
-    for mod in sorted(risk_modules):
-        names = chosen_per_mod.get(mod, [])
-        lazy_items.extend((n, mod) for n in names)
-
     # 重名注释
     dup_lines: List[str] = []  # 重名信息只写入注释, 不影响导出内容
     if dups:
@@ -177,23 +127,35 @@ def generate_init(mods: List[ModuleInfo]) -> str:
             others = ", ".join(sorted(set(dups[name]) - {chosen}))
             dup_lines.append(f"#   {name}: {chosen}  (others: {others})")
 
-    # __all__（安全+风险）统一字典序
-    # __all__ 控制 import *（如 from mental1104 import *）导出范围, 只包含列表中符号
-    # 若不设置, import * 仅导出当前已加载的全局, 不含惰性符号
-    all_names = sorted(export_map.keys())
+    # 星号导入只承诺标准库模块。扩展保留原有显式导入路径。
+    core_modules = {
+        "mental1104.string.string_util",
+        "mental1104.iterator.iterator_csv",
+        "mental1104.iterator.iterator_json",
+        "mental1104.concurrency.types",
+        "mental1104.concurrency.local_singleflight",
+        "mental1104.concurrency.circuit_breaker",
+        "mental1104.concurrency.token_bucket",
+        "mental1104.concurrency.executors.config",
+        "mental1104.concurrency.executors.errors",
+        "mental1104.concurrency.executors.manager",
+        "mental1104.concurrency.executors.metrics",
+        "mental1104.env.environment",
+        "mental1104.utils.random",
+        "mental1104.network.http_failure",
+    }
+    all_names = sorted(
+        name for name, mod in export_map.items()
+        if mod in core_modules and name not in {"K", "T", "CallableT"}
+    )
 
     lines = [
-        "# Auto-generated by generate_init.py (deterministic; hybrid: direct + lazy)",
+        "# Auto-generated by generate_init.py (deterministic; lazy)",
         "# Do not edit manually.",
         *dup_lines,
         "",
-        # 安全模块已上面直接导入, 访问时不会触发 __getattr__
-        "# ---- Direct imports (safe modules; no mental1104 top-level imports) ----",
-        *direct_import_lines,
-        "",
-        "# ---- Lazy exports (risky modules; may import mental1104 at top-level) ----",
         "_EXPORT_MAP = {",
-        *[f"    '{name}': '{mod}'," for name, mod in sorted(lazy_items)],
+        *[f"    '{name}': '{mod}'," for name, mod in sorted(export_map.items())],
         "}",
         "",
         "__all__ = [",
@@ -213,6 +175,10 @@ def generate_init(mods: List[ModuleInfo]) -> str:
         "        mod = importlib.import_module(modname)",
         "    except ImportError as exc:",
         '        raise ImportError(f"{modname} is not available; optional dependency may be missing or unsupported on this platform") from exc',
+        "    # 同名子模块加载时会写入包属性，恢复顶层同名函数。",
+        "    short = modname.rsplit('.', 1)[-1]",
+        "    if _EXPORT_MAP.get(short) == modname:",
+        "        globals()[short] = getattr(mod, short)",
         "    obj = getattr(mod, name, None)",
         "    if obj is None or isinstance(obj, types.ModuleType):",
         "        # 兼容包结构：尝试从子模块 modname.name 再取一次",
@@ -227,7 +193,7 @@ def generate_init(mods: List[ModuleInfo]) -> str:
         "    return obj",
         "",
         "def __dir__():",  # 交互探索或 IDE 补全时用户会调用 dir(mental1104)
-        "    return sorted(list(globals().keys()) + list(__all__))",
+        "    return sorted(set(globals()) | set(_EXPORT_MAP))",
         "",
     ]
     return "\n".join(lines)
@@ -240,12 +206,7 @@ def main():
         content, encoding="utf-8"
     )  # Path.write_text 写入文本文件, 自动打开/覆盖目标, 指定编码
     total = sum(len(mi.names) for mi in mods)
-    risky = sum(1 for mi in mods if mi.risk)
-    print(f"""✅ Generated {INIT_FILE}
-- modules: {len(mods)} (risky: {risky})
-- total exports detected: {total}
-- direct imports: {sum(1 for mi in mods if mi.module not in {m.module for m in mods if m.risk})}
-""")
+    print(f"Generated {INIT_FILE} ({len(mods)} modules, {total} exports detected)")
 
 
 if __name__ == "__main__":

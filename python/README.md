@@ -1,5 +1,18 @@
 # Python 工具库
 
+## 核心与扩展
+
+在 `python` 目录运行 `python -m pip install .` 即可使用标准库核心。顶层按需加载，星号导入仅包含核心符号，扩展请显式导入。开发依赖单独由 `requirements.txt` 准备。
+
+```python
+from mental1104 import SingleFlightGroup, replace_space_with
+
+result = SingleFlightGroup().do("key", lambda: replace_space_with("a b"))
+assert result.value == "a|b" and not result.shared
+```
+
+使用 Redis 协调时安装 `python -m pip install '.[db]'`。其他可选组为 `pdf`、`plot`、`crypto`、`json`、`yaml`、`web`、`mq` 和 `compat`。旧版解释器缺少时区或类型支持时使用 `compat`。
+
 ## 文件与路径移动
 
 | 类别 | 名称 | 类型 | 定义 / 导入 | 用途 |
@@ -552,7 +565,7 @@ True
 
 - **类别：** 并发与缓存协调
 - **类型：** 类、dataclass、异常
-- **定义位置：** `python/mental1104/concurrency/singleflight.py`
+- **定义位置：** `mental1104/concurrency/local_singleflight.py` 和 `redis_singleflight.py`，原 `singleflight.py` 保留兼容入口
 - **导入：** `from mental1104.concurrency.singleflight import CacheLookup, RebuildTimeoutError, RedisSingleFlight, RedisSingleFlightOptions, SingleFlightGroup, SingleFlightResult`
 - **用途：** `SingleFlightGroup` 合并同一进程内同 Key 的并发调用；`RedisSingleFlight` 再通过 Redis 缓存和按 Key 分布式锁协调多个服务实例。
 

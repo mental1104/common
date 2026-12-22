@@ -6,13 +6,16 @@
 
 #include "mental1104/concurrency/thread/thread_pool_executor.h"
 
+#if M1104_BUILD_HAS_ASYNC_SIMPLE
+#include "async_simple/Executor.h"
+#endif
 #include <future>
 #include <gtest/gtest.h>
 
 TEST(CompiledBuildConfig,
      HeadersRecoverExecutorLayoutWithoutTargetDefinitions) {
 #if M1104_BUILD_HAS_ASYNC_SIMPLE
-  EXPECT_TRUE((std::is_base_of<async_simple::Executor,
+  EXPECT_FALSE((std::is_base_of<async_simple::Executor,
                                mental1104::ThreadPoolExecutor>::value));
 #else
 #ifdef M1104_HAS_ASYNC_SIMPLE

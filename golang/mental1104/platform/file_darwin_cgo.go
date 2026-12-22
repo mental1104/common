@@ -1,6 +1,6 @@
 //go:build darwin && cgo
 
-package mental1104
+package platform
 
 /*
 #include <stdio.h>

@@ -2,7 +2,7 @@
 #include <benchmark/benchmark.h>
 #include <cstddef>
 
-#include "mental1104/concurrency/mn/mn_coroutine_pool.h"
+#include "mental1104/concurrency/mn/boost_mn_coroutine_pool.h"
 
 using mental1104::Task;
 

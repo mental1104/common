@@ -1,16 +1,20 @@
 # Go 工具库
 
+## 核心与扩展
+
+核心包 `github.com/mental1104/common/golang/mental1104` 和子包 `retry` 只使用标准库。原根包的 `MoveFile` 迁至子包 `platform`，Redis 锁和缓存协调迁至 `redisext`。调用方须更新导入路径，消息队列仍按需导入 `mq` 下的实现。在 `golang` 目录可用 `GOWORK=off GOPROXY=off go test ./mental1104 ./mental1104/retry` 验证核心。
+
 ## 文件与路径移动
 
 | 类别 | 名称 | 类型 | 定义 / 导入 | 用途 |
 |---|---|---|---|---|
-| 文件处理 | `MoveFile` | 函数 | `mental1104/file.go`；`github.com/mental1104/common/golang/mental1104` | 文件、目录和链接移动，失败走统一错误通道 |
+| 文件处理 | `MoveFile` | 函数 | `mental1104/platform/file.go`；`github.com/mental1104/common/golang/mental1104/platform` | 文件、目录和链接移动，失败走统一错误通道 |
 
 ```go
 import (
     "os"
     "path/filepath"
-    common "github.com/mental1104/common/golang/mental1104"
+    common "github.com/mental1104/common/golang/mental1104/platform"
 )
 
 // example 展示从资源准备到回收的公开调用；返回任一阶段的错误。
@@ -32,7 +36,7 @@ func example() error {
 示例结果：POSIX 返回 `nil`，无标准输出，目标曾包含 `hello`，退出后资源自动回收。
 `MoveFile(source, target string, overwrite ...bool) error` 最多接受一个覆盖值，
 省略时禁止覆盖，显式覆盖传 `true`；成功返回 `nil`，任一阶段失败返回非空 `error`。
-首例见 `mental1104/file_test.go`。
+首例见 `mental1104/platform/file_test.go`。
 
 平台：Linux 使用 x/sys 的 `Renameat2`；macOS 排他调用需要 cgo，禁用 cgo 时默认调用明确失败，
 显式覆盖仍使用原生 rename。Windows 仅支持同卷，跳过不支持的目录同步。
@@ -82,21 +86,21 @@ func example() error {
 
 | 类别 | 名称 | 类型 | 导入 / 路径 | 用途 |
 |---|---|---|---|---|
-| 集合与字符串包含判断 | `Contains` | 函数 | `github.com/mental1104/common/golang` | 对字符串、rune、切片、数组、map 键以及受支持容器指针进行便捷包含判断。 |
-| 集合与字符串包含判断 | `InSlice` | 泛型函数 | `github.com/mental1104/common/golang` | 以类型安全方式检查切片中是否存在指定值。 |
-| 集合与字符串包含判断 | `InMapKey` | 泛型函数 | `github.com/mental1104/common/golang` | 以类型安全方式检查 map 中是否存在指定键。 |
-| 集合与字符串包含判断 | `InMapValue` | 泛型函数 | `github.com/mental1104/common/golang` | 以类型安全方式检查 map 值中是否存在指定值。 |
-| 集合与字符串包含判断 | `InString` | 函数 | `github.com/mental1104/common/golang` | 检查字符串是否包含子串。 |
-| 集合与字符串包含判断 | `InRune` | 函数 | `github.com/mental1104/common/golang` | 检查字符串是否包含指定 rune。 |
-| 并发与限流 | `TokenBucket`, `ErrNilContext` | 结构体 / 错误值 | `github.com/mental1104/common/golang` | 单进程内阻塞获取令牌，并支持 Context 取消。 |
+| 集合与字符串包含判断 | `Contains` | 函数 | `github.com/mental1104/common/golang/mental1104` | 对字符串、rune、切片、数组、map 键以及受支持容器指针进行便捷包含判断。 |
+| 集合与字符串包含判断 | `InSlice` | 泛型函数 | `github.com/mental1104/common/golang/mental1104` | 以类型安全方式检查切片中是否存在指定值。 |
+| 集合与字符串包含判断 | `InMapKey` | 泛型函数 | `github.com/mental1104/common/golang/mental1104` | 以类型安全方式检查 map 中是否存在指定键。 |
+| 集合与字符串包含判断 | `InMapValue` | 泛型函数 | `github.com/mental1104/common/golang/mental1104` | 以类型安全方式检查 map 值中是否存在指定值。 |
+| 集合与字符串包含判断 | `InString` | 函数 | `github.com/mental1104/common/golang/mental1104` | 检查字符串是否包含子串。 |
+| 集合与字符串包含判断 | `InRune` | 函数 | `github.com/mental1104/common/golang/mental1104` | 检查字符串是否包含指定 rune。 |
+| 并发与限流 | `TokenBucket`, `ErrNilContext` | 结构体 / 错误值 | `github.com/mental1104/common/golang/mental1104` | 单进程内阻塞获取令牌，并支持 Context 取消。 |
 | 并发与韧性 | `CircuitBreaker`, `CircuitBreakerConfig`, `CircuitPermit`, `ErrCircuitOpen`, `Execute` | 状态 / 结构体 / 错误值 / 泛型函数 | `github.com/mental1104/common/golang/mental1104` | 基于失败率和慢调用率保护本地的下游接口调用。 |
 | HTTP 调用结果分类 | `ClassifyHTTPOutcome`, `WrapHTTPTransport`, `HTTPOutcome` | 函数 / 类型 | `github.com/mental1104/common/golang/mental1104` | 区分 HTTP 状态失败与网络失败，并包装现有 `http.RoundTripper` 上报结果。 |
 | CLI 与实验 | `labctl`, `labs/*` | 命令 | `./golang/cmd/labctl`, `./golang/labs/*` | 可运行的实验 / 演示入口。 |
 | 重试与退避 | `retry.Do` | 函数 | `github.com/mental1104/common/golang/mental1104/retry` | 以最大尝试次数、指数退避、抖动、错误分类和 context deadline 控制重试。 |
 
-| 并发与缓存协调 | `SingleFlightGroup`, `SingleFlightResult`, `ErrSingleFlightNilContext` | 泛型结构体 / 错误值 | `github.com/mental1104/common/golang` | 合并同一进程内同 Key 的并发调用，等待者可取消等待。 |
-| Redis 与缓存协调 | `RedisLock`, `NewRedisLock`, `ErrRedisLockNilContext` | 结构体 / 构造函数 / 错误值 | `github.com/mental1104/common/golang` | 使用 `SET NX PX` 与 owner-check Lua 脚本实现非可重入 Redis 分布式锁。 |
-| Redis 与缓存协调 | `RedisSingleFlight`, `NewRedisSingleFlight`, `RedisSingleFlightOptions`, `CacheLookup`, `CacheHit`, `CacheMiss`, `ErrRebuildTimeout` | 泛型结构体 / 函数 / 错误值 | `github.com/mental1104/common/golang` | 组合本地 singleflight、Redis 缓存、分布式锁、轮询等待与可选旧值兜底。 |
+| 并发与缓存协调 | `SingleFlightGroup`, `SingleFlightResult`, `ErrSingleFlightNilContext` | 泛型结构体 / 错误值 | `github.com/mental1104/common/golang/mental1104` | 合并同一进程内同 Key 的并发调用，等待者可取消等待。 |
+| Redis 与缓存协调 | `RedisLock`, `NewRedisLock`, `ErrRedisLockNilContext` | 结构体 / 构造函数 / 错误值 | `github.com/mental1104/common/golang/mental1104/redisext` | 使用 `SET NX PX` 与 owner-check Lua 脚本实现非可重入 Redis 分布式锁。 |
+| Redis 与缓存协调 | `RedisSingleFlight`, `NewRedisSingleFlight`, `RedisSingleFlightOptions`, `CacheLookup`, `CacheHit`, `CacheMiss`, `ErrRebuildTimeout` | 泛型结构体 / 函数 / 错误值 | `github.com/mental1104/common/golang/mental1104/redisext` | 组合本地 singleflight、Redis 缓存、分布式锁、轮询等待与可选旧值兜底。 |
 
 ## 详情
 
@@ -139,7 +143,7 @@ func main() {
 - **类别：** 集合与字符串包含判断
 - **类型：** 函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 用统一调用形式处理字符串、rune、切片、数组、map 键和受支持指针的包含判断。
 
 **基础用法：**
@@ -150,7 +154,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -178,7 +182,7 @@ true
 - **类别：** 集合与字符串包含判断
 - **类型：** 泛型函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 检查可比较值是否存在于切片中。
 
 **基础用法：**
@@ -189,7 +193,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -208,7 +212,7 @@ true
 - **类别：** 集合与字符串包含判断
 - **类型：** 泛型函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 检查 map 中是否存在指定键。
 
 **基础用法：**
@@ -219,7 +223,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -239,7 +243,7 @@ true
 - **类别：** 集合与字符串包含判断
 - **类型：** 泛型函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 检查可比较值是否存在于 map 的值集合中。
 
 **基础用法：**
@@ -250,7 +254,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -270,7 +274,7 @@ true
 - **类别：** 集合与字符串包含判断
 - **类型：** 函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 检查字符串是否包含子串。
 
 **基础用法：**
@@ -281,7 +285,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -300,7 +304,7 @@ true
 - **类别：** 集合与字符串包含判断
 - **类型：** 函数
 - **定义位置：** `golang/mental1104/contains.go`
-- **导入：** `github.com/mental1104/common/golang`
+- **导入：** `github.com/mental1104/common/golang/mental1104`
 - **用途：** 检查字符串是否包含指定 rune。
 
 **基础用法：**
@@ -311,7 +315,7 @@ package main
 import (
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -330,7 +334,7 @@ true
 - **类别：** 并发与限流
 - **类型：** 结构体、构造函数、方法、错误值
 - **定义位置：** `golang/mental1104/token_bucket.go`
-- **导入：** `mental1104 "github.com/mental1104/common/golang"`
+- **导入：** `mental1104 "github.com/mental1104/common/golang/mental1104"`
 - **用途：** 在单个 Go 进程内按长期速率和突发容量阻塞获取执行资格；等待过程支持 `context.Context` 取消。
 
 **基础用法：**
@@ -341,7 +345,7 @@ package main
 import (
 	"context"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -548,7 +552,7 @@ func callRemoteService() error { return nil }
 - **类别：** 并发与缓存协调
 - **类型：** 泛型结构体、方法、结果结构体、错误值
 - **定义位置：** `golang/mental1104/singleflight.go`
-- **导入：** `mental1104 "github.com/mental1104/common/golang"`
+- **导入：** `mental1104 "github.com/mental1104/common/golang/mental1104"`
 - **用途：** 按 Key 合并同一进程内的并发调用；首个调用者执行 loader，等待者复用同一值或同一错误。
 
 **基础用法：**
@@ -560,7 +564,7 @@ import (
 	"context"
 	"fmt"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104"
 )
 
 func main() {
@@ -587,8 +591,8 @@ func main() {
 
 - **类别：** Redis 与缓存协调
 - **类型：** 结构体、构造函数、方法、错误值
-- **定义位置：** `golang/mental1104/redis_lock.go`
-- **导入：** `mental1104 "github.com/mental1104/common/golang"`
+- **定义位置：** `golang/mental1104/redisext/redis_lock.go`
+- **导入：** `mental1104 "github.com/mental1104/common/golang/mental1104/redisext"`
 - **用途：** 使用随机 owner token、`SET key token NX PX ttl` 和 Lua 校验删除实现非可重入 Redis 分布式锁。
 
 **基础用法：**
@@ -619,8 +623,8 @@ if locked {
 
 - **类别：** Redis 与缓存协调
 - **类型：** 泛型结构体、构造函数、配置结构体、回调类型、结果结构体、错误值
-- **定义位置：** `golang/mental1104/redis_singleflight.go`
-- **导入：** `mental1104 "github.com/mental1104/common/golang"`
+- **定义位置：** `golang/mental1104/redisext/redis_singleflight.go`
+- **导入：** `mental1104 "github.com/mental1104/common/golang/mental1104/redisext"`
 - **用途：** 在 Redis 缓存 miss 时，以本地 singleflight 合并当前实例请求，再用 Redis 锁选择一个集群级缓存重建者；未持锁实例轮询缓存并复用结果。
 
 **基础用法：**
@@ -633,7 +637,7 @@ import (
 	"errors"
 	"time"
 
-	mental1104 "github.com/mental1104/common/golang"
+	mental1104 "github.com/mental1104/common/golang/mental1104/redisext"
 	redis "github.com/redis/go-redis/v9"
 )
 

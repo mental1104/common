@@ -6,7 +6,11 @@
 
 此 README 是面向调用方用法文档的导航入口，不展开每个函数或类。C++ 用法以测试文件首例为入口，其他语言的详细用法由各语言 README 维护。
 
-C++ 支持在仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。
+各语言默认提供标准库核心，平台能力与第三方封装按需启用。各语言 README 列出对应安装方式，开发测试命令会额外准备测试和扩展依赖。
+
+C++ 默认构建 `mental1104::core`，安装后用 `find_package(mental1104Core CONFIG REQUIRED)` 加载。完整共享库及开发测试使用 `-DM1104_BUILD_EXTENSIONS=ON` 或 `./dev build-cpp`。仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。
+
+使用原 C++ 共享库的调用方需要用匹配的头文件重新编译。普通线程池不再继承 async_simple 的执行器，第三方调度通过组合接入。使用 Boost 和 async_simple 协程池时分别包含 `mental1104/concurrency/mn/boost_mn_coroutine_pool.h` 和 `mental1104/concurrency/mn/async_simple_mn_coroutine_pool.h`，核心用法见 [独立消费测试](./cpp/test/unit/linkage/core_consumer.cc)。
 
 NAS 工作区统一使用独立部署的 `code-server` 作为开发环境，在其终端进入仓库根目录运行 `./dev`；开发服务的镜像与部署配置由仓库外维护。
 

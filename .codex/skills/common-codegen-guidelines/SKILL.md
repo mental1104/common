@@ -10,7 +10,7 @@ This repository is a multi-language common-library workspace, so generated code 
 
 ## Required Workflow
 
-1. Treat `.codex/skills/common-codegen-guidelines` as the live repository workflow guidance. Documentation ownership, directory organization, C++ declaration/implementation boundaries, and the minimum-complete-usage first-test rule are maintained directly in root `AGENTS.md` at the user's explicit request; read and follow them before creating or modifying code, tests, or examples. Other archived AGENTS guidance remains under this skill.
+1. Treat `.codex/skills/common-codegen-guidelines` as the live repository workflow guidance. Core/extension isolation, documentation ownership, directory organization, C++ declaration/implementation boundaries, and the minimum-complete-usage first-test rule are maintained directly in root `AGENTS.md` at the user's explicit request; read and follow them before creating or modifying code, tests, or examples. Other archived AGENTS guidance remains under this skill.
 2. Read the nearest existing implementation, tests, README, build file, and devtool command for the language you are touching. When compatibility may be affected, also inspect the matching `.github/workflows/` workflow and `.github/actions/` local actions.
 3. For non-trivial code generation, read `references/repo-style.md`; for historical recent-work context or detailed archived rules, read `references/agents-archive.md`.
 4. Keep edits close to the existing module boundary. Prefer extending current helpers, aliases, registries, and command wrappers over adding a parallel style.
