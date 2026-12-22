@@ -1,7 +1,7 @@
-#include "mental1104/std/environment/compiler_support.h"
-#include "mental1104/concurrency/mn/mn_coroutine_pool.h"
-#include "mental1104/concurrency/thread/thread_pool_executor.h"
-#include "mental1104/string/string_utils.h"
+#include "mental1104/foundation/std/environment/compiler_support.h"
+#include "mental1104/composition/concurrency/mn/mn_coroutine_pool.h"
+#include "mental1104/composition/concurrency/thread/thread_pool_executor.h"
+#include "mental1104/core/string/string_utils.h"
 
 #include <future>
 

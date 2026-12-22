@@ -1,6 +1,6 @@
 #include "linkage_consumer.h"
 
-#include "mental1104/c_api/c_api_raii.h"
+#include "mental1104/platform/c_api/c_api_raii.h"
 
 #include <gtest/gtest.h>
 

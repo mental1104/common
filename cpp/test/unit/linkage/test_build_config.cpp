@@ -1,10 +1,10 @@
-#include "mental1104/std/environment/compiler_support.h"
+#include "mental1104/foundation/std/environment/compiler_support.h"
 
 #ifndef M1104_BUILD_HAS_ASYNC_SIMPLE
 #error "public headers must load the generated mental1104 build configuration"
 #endif
 
-#include "mental1104/concurrency/thread/thread_pool_executor.h"
+#include "mental1104/composition/concurrency/thread/thread_pool_executor.h"
 
 #if M1104_BUILD_HAS_ASYNC_SIMPLE
 #include "async_simple/Executor.h"

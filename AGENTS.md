@@ -56,7 +56,15 @@
 
 公开头、实现、单元测试和基准按相同的模块相对路径组织。主库和可选模块显式登记运行时源码，测试文件沿用递归发现，文件名在同类目标中保持唯一。构建规则按模块、测试和配置模板分别放入 `cpp/cmake/modules/`、`cpp/cmake/testing/` 和 `cpp/cmake/templates/`。
 
-例如 HTTP/WebSocket 能力复用上述目录，构建规则位于 `cpp/cmake/modules/web.cmake`；不要恢复独立的 `cpp/web/` 工程入口。
+C++ 公开头、运行时实现、单测和基准在上述位置下按库内依赖分层，再按功能组织。新代码直接包含分层后的头文件。旧路径仅由 CMake 在构建和安装时生成转发头，不在源码树维护两份声明。
+
+- `foundation/` 放标准库兼容、类型特征与编译环境识别，只依赖同层。
+- `core/` 放可独立使用的组件，可以引用基础层。需要组合多个组件的实现放入 `composition/`，例如依赖线程池和调度器的协程池。这三层随 `mental1104::core` 一起交付。
+- `platform/` 放原生系统调用及其封装，`web/` 保留独立的协议接口与通用实现。两者都能引用前三层，互不依赖。
+- `extensions/` 放第三方封装及适配器，按需使用前述各层。下层不得反向引用扩展。交叉验证多个组件的测试可以放在 `test/unit/linkage/`。
+- `test_dependency_layers` 检查生产代码的库内头文件引用方向。迁移时同步检查独立安装组件和导出工程。
+
+例如 HTTP/WebSocket 通用实现位于 `cpp/src/web/`，SDK 后端位于 `cpp/src/extensions/web/`，构建规则位于 `cpp/cmake/modules/web.cmake`；不要恢复独立的 `cpp/web/` 工程入口。
 
 ### C++ 测试构建与执行
 

@@ -3,8 +3,8 @@
 #include <cstdlib>
 #include <memory>
 
-#include "mental1104/web/drogon_http_client.h"
-#include "mental1104/web/httplib_http_client.h"
+#include "mental1104/extensions/web/drogon_http_client.h"
+#include "mental1104/extensions/web/httplib_http_client.h"
 #if M1104_HAS_HTTP_DROGON
 #include <trantor/net/EventLoop.h>
 #include <trantor/net/EventLoopThread.h>

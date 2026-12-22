@@ -12,6 +12,7 @@ target_compile_features(mental1104_web PUBLIC cxx_std_17)
 target_link_libraries(mental1104_web PRIVATE Threads::Threads)
 target_include_directories(mental1104_web PUBLIC
   $<BUILD_INTERFACE:${_web_root}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/legacy>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 set_target_properties(mental1104_web PROPERTIES EXPORT_NAME web
   WINDOWS_EXPORT_ALL_SYMBOLS ON INSTALL_RPATH "")
@@ -19,7 +20,7 @@ set(_web_install_targets mental1104_web)
 
 if(M1104_WEB_WITH_DROGON)
   find_package(Drogon 1.8 CONFIG REQUIRED)
-  add_library(mental1104_web_drogon SHARED "${_web_root}/src/web/drogon_server.cpp")
+  add_library(mental1104_web_drogon SHARED "${_web_root}/src/extensions/web/drogon_server.cpp")
   add_library(mental1104::web_drogon ALIAS mental1104_web_drogon)
   target_link_libraries(mental1104_web_drogon
     PUBLIC mental1104_web PRIVATE Drogon::Drogon Threads::Threads)
@@ -39,8 +40,10 @@ install(TARGETS ${_web_install_targets} EXPORT mental1104WebTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Web
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Web)
 install(FILES "${_web_root}/include/mental1104/web/server.h"
-  "${_web_root}/include/mental1104/web/drogon_server.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/legacy/mental1104/web/drogon_server.h"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/web" COMPONENT Web)
+install(FILES "${_web_root}/include/mental1104/extensions/web/drogon_server.h"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/extensions/web" COMPONENT Web)
 install(EXPORT mental1104WebTargets NAMESPACE mental1104::
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/mental1104Web" COMPONENT Web)
 configure_package_config_file("${PROJECT_SOURCE_DIR}/cmake/templates/mental1104WebConfig.cmake.in"

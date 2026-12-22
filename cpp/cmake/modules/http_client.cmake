@@ -16,6 +16,7 @@ target_link_libraries(mental1104_http PRIVATE Threads::Threads)
 target_include_directories(mental1104_http PUBLIC
   $<BUILD_INTERFACE:${_http_root}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/legacy>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 set_target_properties(mental1104_http PROPERTIES EXPORT_NAME http WINDOWS_EXPORT_ALL_SYMBOLS ON)
 set(_http_targets mental1104_http)
@@ -44,7 +45,7 @@ int main() { httplib::Client c(\"https://localhost\"); c.set_max_timeout(std::ch
     message(FATAL_ERROR "cpp-httplib 0.23.x with OpenSSL and the selected C++ standard is required")
   endif()
   set(M1104_HAS_HTTP_HTTPLIB 1)
-  add_library(mental1104_http_httplib SHARED "${_http_root}/src/web/httplib_http_client.cpp")
+  add_library(mental1104_http_httplib SHARED "${_http_root}/src/extensions/web/httplib_http_client.cpp")
   add_library(mental1104::http_httplib ALIAS mental1104_http_httplib)
   target_link_libraries(mental1104_http_httplib PUBLIC mental1104_http
     PRIVATE OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
@@ -59,7 +60,7 @@ if(M1104_HTTP_WITH_DROGON)
   find_package(Drogon 1.9.14 CONFIG REQUIRED)
   find_package(OpenSSL 1.1.1 REQUIRED)
   set(M1104_HAS_HTTP_DROGON 1)
-  add_library(mental1104_http_drogon SHARED "${_http_root}/src/web/drogon_http_client.cpp")
+  add_library(mental1104_http_drogon SHARED "${_http_root}/src/extensions/web/drogon_http_client.cpp")
   add_library(mental1104::http_drogon ALIAS mental1104_http_drogon)
   target_compile_features(mental1104_http_drogon PUBLIC cxx_std_17)
   target_link_libraries(mental1104_http_drogon PUBLIC mental1104_http PRIVATE Drogon::Drogon OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
@@ -80,14 +81,19 @@ install(TARGETS ${_http_targets} EXPORT mental1104HttpTargets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Http
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Http
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Http)
-install(FILES "${_http_root}/include/mental1104/resilience/exponential_backoff.h"
+install(FILES "${_http_root}/include/mental1104/core/resilience/exponential_backoff.h"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/core/resilience" COMPONENT Http)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/legacy/mental1104/resilience/exponential_backoff.h"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/resilience" COMPONENT Http)
 # 独立 Http 安装包含公共声明及生成能力头。
 install(FILES "${_http_root}/include/mental1104/web/http_client.h"
-  "${_http_root}/include/mental1104/web/httplib_http_client.h"
-  "${_http_root}/include/mental1104/web/drogon_http_client.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/legacy/mental1104/web/httplib_http_client.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/legacy/mental1104/web/drogon_http_client.h"
   "${CMAKE_CURRENT_BINARY_DIR}/include/mental1104/web/http_client_config.h"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/web" COMPONENT Http)
+install(FILES "${_http_root}/include/mental1104/extensions/web/httplib_http_client.h"
+  "${_http_root}/include/mental1104/extensions/web/drogon_http_client.h"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mental1104/extensions/web" COMPONENT Http)
 install(EXPORT mental1104HttpTargets NAMESPACE mental1104::
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/mental1104Http" COMPONENT Http)
 configure_package_config_file("${PROJECT_SOURCE_DIR}/cmake/templates/mental1104HttpConfig.cmake.in"

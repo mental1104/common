@@ -1,6 +1,6 @@
 #pragma once
 
-#include "mental1104/mqtt/client.h"
+#include "mental1104/extensions/mqtt/client.h"
 
 #include <chrono>
 #include <condition_variable>

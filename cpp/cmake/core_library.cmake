@@ -1,37 +1,38 @@
-install(DIRECTORY include/mental1104 DESTINATION include)
+m1104_install_layers(platform extensions)
+install(DIRECTORY include/mental1104/web DESTINATION include/mental1104)
 
 # 显式登记主库实现，独立模块和共享对象由各自的构建目标管理。
 add_library(mental1104 SHARED
-  src/c_api/c_api_raii.cpp
+  src/platform/c_api/c_api_raii.cpp
   $<TARGET_OBJECTS:m1104_portable>
   $<TARGET_OBJECTS:m1104_backoff>
-  src/file/move.cpp
-  src/network/epoll_server.cpp
-  src/network/mdns.cpp
-  src/os/filesystem.cpp
-  src/os/move.cpp
-  src/os/operating_system.cpp
+  src/platform/file/move.cpp
+  src/platform/network/epoll_server.cpp
+  src/platform/network/mdns.cpp
+  src/platform/os/filesystem.cpp
+  src/platform/os/move.cpp
+  src/platform/os/operating_system.cpp
 )
 target_compile_features(mental1104 PUBLIC cxx_std_17)
 if(CMAKE_CXX_STANDARD GREATER_EQUAL 20 AND HAVE_ASYNC_SIMPLE AND TARGET ASYNC_SIMPLE::headers)
-  target_sources(mental1104 PRIVATE src/concurrency/coroutine/async_simple_scheduler.cpp)
+  target_sources(mental1104 PRIVATE src/extensions/concurrency/coroutine/async_simple_scheduler.cpp)
 endif()
 
 if(WIN32)
-  target_sources(mental1104 PRIVATE src/os/windows/filesystem.cpp src/os/windows/move.cpp)
+  target_sources(mental1104 PRIVATE src/platform/os/windows/filesystem.cpp src/platform/os/windows/move.cpp)
 else()
-  target_sources(mental1104 PRIVATE src/os/posix/filesystem.cpp src/os/posix/move.cpp)
+  target_sources(mental1104 PRIVATE src/platform/os/posix/filesystem.cpp src/platform/os/posix/move.cpp)
   if(APPLE)
-    target_sources(mental1104 PRIVATE src/os/macos/filesystem.cpp)
+    target_sources(mental1104 PRIVATE src/platform/os/macos/filesystem.cpp)
   else()
-    target_sources(mental1104 PRIVATE src/os/linux/filesystem.cpp)
+    target_sources(mental1104 PRIVATE src/platform/os/linux/filesystem.cpp)
   endif()
 endif()
 
 option(M1104_ENABLE_ENCRYPTION "Build AES encryption using OpenSSL Crypto" OFF)
 if(M1104_ENABLE_ENCRYPTION)
   find_package(OpenSSL REQUIRED)
-  target_sources(mental1104 PRIVATE src/crypto/encryption.cpp)
+  target_sources(mental1104 PRIVATE src/extensions/crypto/encryption.cpp)
   target_link_libraries(mental1104 PRIVATE OpenSSL::Crypto)
 endif()
 
@@ -70,18 +71,19 @@ include("${PROJECT_SOURCE_DIR}/cmake/modules/json.cmake")
 set(M1104_HAS_REDIS_LOCK FALSE)
 if(M1104_ENABLE_REDIS_LOCK AND TARGET HIREDIS::lib AND TARGET REDISPP::lib)
   set(M1104_HAS_REDIS_LOCK TRUE)
-  target_sources(mental1104 PRIVATE src/redis/redis_lock.cpp)
+  target_sources(mental1104 PRIVATE src/extensions/redis/redis_lock.cpp)
 endif()
 set(M1104_HAS_HIGH_PRECISION ${_m1104_numeric_compatible})
 if(M1104_HAS_HIGH_PRECISION)
-  target_sources(mental1104 PRIVATE src/math/high_precision_decimal.cpp)
+  target_sources(mental1104 PRIVATE src/extensions/math/high_precision_decimal.cpp)
 endif()
 set(M1104_HAS_BOOST_ASIO FALSE)
 if(M1104_ENABLE_BOOST_ASIO AND M1104_BOOST_INCLUDE_DIR)
   set(M1104_HAS_BOOST_ASIO TRUE)
-  target_sources(mental1104 PRIVATE src/concurrency/thread/boost_asio_executor.cpp)
+  target_sources(mental1104 PRIVATE src/extensions/concurrency/thread/boost_asio_executor.cpp)
 endif()
 target_include_directories(mental1104 PUBLIC
+  ${CMAKE_CURRENT_BINARY_DIR}/legacy
   ${PROJECT_SOURCE_DIR}/include
   PRIVATE ${PROJECT_SOURCE_DIR}/src
 )

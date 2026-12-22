@@ -2,8 +2,8 @@ enable_testing()
 
 # 文件移动消费端使用库的实际标准，跨 TU 验证稳定声明及运行时链接，不继承 GoogleTest 的标准。
 add_executable(test_move_consumer
-  "${PROJECT_SOURCE_DIR}/test/unit/file/move_consumer_main.cc"
-  "${PROJECT_SOURCE_DIR}/test/unit/file/move_consumer_peer.cc")
+  "${PROJECT_SOURCE_DIR}/test/unit/platform/file/move_consumer_main.cc"
+  "${PROJECT_SOURCE_DIR}/test/unit/platform/file/move_consumer_peer.cc")
 target_link_libraries(test_move_consumer PRIVATE mental1104)
 set_target_properties(test_move_consumer PROPERTIES CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 add_test(NAME test_move_consumer COMMAND test_move_consumer)
@@ -27,7 +27,7 @@ if(M1104_BUILD_TESTING_ASSETS)
 endif()
 
 set(TEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/test/unit)
-add_executable(test_callable_consumer "${TEST_DIR}/std/callable_consumer.cc")
+add_executable(test_callable_consumer "${TEST_DIR}/foundation/std/callable_consumer.cc")
 target_link_libraries(test_callable_consumer PRIVATE mental1104)
 set_target_properties(test_callable_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -35,7 +35,7 @@ add_test(NAME test_callable_consumer COMMAND test_callable_consumer)
 set_tests_properties(test_callable_consumer PROPERTIES LABELS unit)
 
 # 函数缓存消费端不继承 GoogleTest 的更高标准要求。
-add_executable(test_cache_consumer "${TEST_DIR}/cache/cache_consumer.cc")
+add_executable(test_cache_consumer "${TEST_DIR}/core/cache/cache_consumer.cc")
 target_link_libraries(test_cache_consumer PRIVATE mental1104)
 set_target_properties(test_cache_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -43,7 +43,7 @@ add_test(NAME test_cache_consumer COMMAND test_cache_consumer)
 set_tests_properties(test_cache_consumer PROPERTIES LABELS unit)
 
 # 故障注入替换全局分配器，单独执行，避免影响 GoogleTest 或其他组件。
-add_executable(test_cache_exception_consumer "${TEST_DIR}/cache/cache_exception_consumer.cc")
+add_executable(test_cache_exception_consumer "${TEST_DIR}/core/cache/cache_exception_consumer.cc")
 target_link_libraries(test_cache_exception_consumer PRIVATE mental1104)
 set_target_properties(test_cache_exception_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -51,7 +51,7 @@ add_test(NAME test_cache_exception_consumer COMMAND test_cache_exception_consume
 set_tests_properties(test_cache_exception_consumer PROPERTIES LABELS unit)
 
 # 析构重入回归使用独立看门线程，CTest 再提供进程级超时兜底。
-add_executable(test_cache_reentrant_consumer "${TEST_DIR}/cache/cache_reentrant_consumer.cc")
+add_executable(test_cache_reentrant_consumer "${TEST_DIR}/core/cache/cache_reentrant_consumer.cc")
 target_link_libraries(test_cache_reentrant_consumer PRIVATE mental1104)
 set_target_properties(test_cache_reentrant_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -161,10 +161,10 @@ function(add_optional_test SRC)
     list(APPEND _extra_sources $<TARGET_OBJECTS:m1104_json_consumer>)
   endif()
   if (TEST_NAME STREQUAL "test_c_api_compat")
-    list(APPEND _extra_sources "${TEST_DIR}/c_api/c_api_compat_c_smoke.c")
+    list(APPEND _extra_sources "${TEST_DIR}/foundation/c_api/c_api_compat_c_smoke.c")
   endif()
   if(TEST_NAME STREQUAL "test_target_support")
-    list(APPEND _extra_sources "${TEST_DIR}/std/environment/std_support_c_smoke.c")
+    list(APPEND _extra_sources "${TEST_DIR}/foundation/std/environment/std_support_c_smoke.c")
   endif()
   if (TEST_NAME STREQUAL "test_linkage")
     # 第二翻译单元模拟独立调用方，检验模板与已编译核心之间的链接边界。
@@ -255,7 +255,7 @@ endfunction()
 if(M1104_HAS_JSON)
   # 同一份消费端源码只按库的实际标准编译一次，复用给行为测试及独立消费程序。
   # GoogleTest 提升测试驱动标准时，不能连带改变此对象库的 optional/string_view ABI。
-  add_library(m1104_json_consumer OBJECT "${TEST_DIR}/json/consumer.cc")
+  add_library(m1104_json_consumer OBJECT "${TEST_DIR}/extensions/json/consumer.cc")
   target_link_libraries(m1104_json_consumer PRIVATE mental1104)
   set_target_properties(m1104_json_consumer PROPERTIES
     CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -266,7 +266,7 @@ foreach(SRC ${TEST_FILES})
 endforeach()
 
 # GoogleTest 可能要求 C++17；独立消费程序必须仍按实际库标准编译和链接。
-add_executable(test_log_consumer "${TEST_DIR}/logging/consumer.cc")
+add_executable(test_log_consumer "${TEST_DIR}/composition/logging/consumer.cc")
 target_link_libraries(test_log_consumer PRIVATE mental1104)
 set_target_properties(test_log_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -276,7 +276,7 @@ set_tests_properties(test_log_consumer PROPERTIES LABELS "unit")
 if(M1104_HAS_JSON)
   # 不链接 GoogleTest，确保最低标准也实际编译并链接 JSON 公共模板。
   add_executable(test_json_consumer
-    "${TEST_DIR}/json/consumer_main.cc" $<TARGET_OBJECTS:m1104_json_consumer>)
+    "${TEST_DIR}/extensions/json/consumer_main.cc" $<TARGET_OBJECTS:m1104_json_consumer>)
   target_link_libraries(test_json_consumer PRIVATE mental1104)
   set_target_properties(test_json_consumer PROPERTIES
     CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
@@ -298,7 +298,7 @@ if (BUILD_THIRD_LIBS_FROM_SOURCE)
 endif()
 
 # 独立消费端按库的标准编译，不继承 GoogleTest 的标准。
-add_executable(test_string_utils_consumer "${TEST_DIR}/string/string_utils_consumer.cc")
+add_executable(test_string_utils_consumer "${TEST_DIR}/core/string/string_utils_consumer.cc")
 target_link_libraries(test_string_utils_consumer PRIVATE mental1104)
 set_target_properties(test_string_utils_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)

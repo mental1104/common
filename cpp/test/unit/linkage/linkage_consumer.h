@@ -1,6 +1,6 @@
 #pragma once
 
-#include "mental1104/logging/log.h"
+#include "mental1104/composition/logging/log.h"
 
 #include <string>
 

@@ -1,5 +1,5 @@
 target_sources(mental1104 PRIVATE
-  src/mqtt/client.cpp
+  src/extensions/mqtt/client.cpp
 )
 
 option(M1104_ENABLE_MQTT "Enable libmosquitto-backed MQTT client when available" ON)

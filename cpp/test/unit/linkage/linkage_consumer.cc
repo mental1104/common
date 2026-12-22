@@ -1,15 +1,15 @@
 #include "linkage_consumer.h"
 
-#include "mental1104/cache/bloom_filter.h"
-#include "mental1104/c_api/c_api_raii.h"
-#include "mental1104/concurrency/coroutine/task.h"
-#include "mental1104/resilience/exponential_backoff.h"
-#include "mental1104/concurrency/thread/thread_pool_executor.h"
-#include "mental1104/cache/cache.h"
-#include "mental1104/json/codec.h"
-#include "mental1104/std/string_view_support.h"
-#include "mental1104/math/random.h"
-#include "mental1104/string/string_utils.h"
+#include "mental1104/composition/cache/bloom_filter.h"
+#include "mental1104/platform/c_api/c_api_raii.h"
+#include "mental1104/core/concurrency/coroutine/task.h"
+#include "mental1104/core/resilience/exponential_backoff.h"
+#include "mental1104/composition/concurrency/thread/thread_pool_executor.h"
+#include "mental1104/core/cache/cache.h"
+#include "mental1104/extensions/json/codec.h"
+#include "mental1104/foundation/std/string_view_support.h"
+#include "mental1104/core/math/random.h"
+#include "mental1104/core/string/string_utils.h"
 
 #include <cstdio>
 #include <future>

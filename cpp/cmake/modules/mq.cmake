@@ -1,10 +1,10 @@
 target_sources(mental1104 PRIVATE
-  src/mq/backend.cpp
-  src/mq/bridge.cpp
-  src/mq/domain.cpp
-  src/mq/factory.cpp
-  src/mq/kafka_backend.cpp
-  src/mq/pulsar_backend.cpp
+  src/extensions/mq/backend.cpp
+  src/extensions/mq/bridge.cpp
+  src/extensions/mq/domain.cpp
+  src/extensions/mq/factory.cpp
+  src/extensions/mq/kafka_backend.cpp
+  src/extensions/mq/pulsar_backend.cpp
 )
 
 option(M1104_ENABLE_KAFKA "Enable librdkafka-backed message queue adapter when available" ON)
