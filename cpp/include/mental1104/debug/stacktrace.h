@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "mental1104/common/c_api_compat.h"
+#include "mental1104/c_api/c_api_compat.h"
 
 COMMON_EXTERN_C_BEGIN
 

@@ -5,7 +5,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "mental1104/std/compat/invoke_result_support.h"
+#include "mental1104/std/invoke_result_support.h"
 
 namespace mental1104 {
 namespace detail {

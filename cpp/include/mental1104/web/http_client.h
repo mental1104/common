@@ -6,7 +6,7 @@
 #include <random>
 #include <string>
 
-#include "mental1104/concurrency/exponential_backoff.h"
+#include "mental1104/resilience/exponential_backoff.h"
 
 namespace mental1104 {
 namespace web {

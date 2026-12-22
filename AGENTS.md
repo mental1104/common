@@ -47,7 +47,9 @@
 | 性能基准 | `cpp/test/bench/` |
 | 公共 API 用法、链接方式与限制 | 相邻代码注释、`cpp/test/unit/` 和 `cpp/cmake/` 构建配置 |
 
-例如 HTTP/WebSocket 能力复用上述目录，构建规则位于 `cpp/cmake/web.cmake`；不要恢复独立的 `cpp/web/` 工程入口。
+公开头、实现、单元测试和基准按相同的模块相对路径组织。主库和可选模块显式登记运行时源码，测试文件沿用递归发现，文件名在同类目标中保持唯一。构建规则按模块、测试和配置模板分别放入 `cpp/cmake/modules/`、`cpp/cmake/testing/` 和 `cpp/cmake/templates/`。
+
+例如 HTTP/WebSocket 能力复用上述目录，构建规则位于 `cpp/cmake/modules/web.cmake`；不要恢复独立的 `cpp/web/` 工程入口。
 
 ### C++ 测试构建与执行
 

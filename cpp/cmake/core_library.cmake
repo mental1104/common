@@ -1,33 +1,55 @@
 install(DIRECTORY include/mental1104 DESTINATION include)
 
-file(GLOB_RECURSE M1104_CORE_SOURCES CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/src/*.cpp"
-  "${PROJECT_SOURCE_DIR}/src/*.c"
+# 显式登记主库实现，独立模块和共享对象由各自的构建目标管理。
+add_library(mental1104 SHARED
+  src/c_api/c_api_raii.cpp
+  src/cache/bloom_filter.cpp
+  src/concurrency/thread/thread_pool_executor.cpp
+  src/concurrency/thread/thread_util.cpp
+  src/debug/timed.cpp
+  src/file/move.cpp
+  src/logging/log.cpp
+  src/math/random.cpp
+  src/network/epoll_server.cpp
+  src/network/mdns.cpp
+  src/os/filesystem.cpp
+  src/os/move.cpp
+  src/os/operating_system.cpp
+  src/string/string_utils.cpp
 )
-# Web 模块独立链接，不能经递归 glob 混入原有主库或抬高其语言标准。
-list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/web/")
+target_compile_features(mental1104 PUBLIC cxx_std_17)
 
-# 退避实现仅编译一次；主库和独立 HTTP 库复用同一标准/配置的对象。
-list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/concurrency/exponential_backoff\\.cpp$")
-add_library(m1104_backoff OBJECT "${PROJECT_SOURCE_DIR}/src/concurrency/exponential_backoff.cpp")
-target_include_directories(m1104_backoff PRIVATE "${PROJECT_SOURCE_DIR}/include")
-set_target_properties(m1104_backoff PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-# OS 基类及通用实现只编译一次，具体系统按编译目标选择。
-if(WIN32)
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(posix|linux|macos)/")
-elseif(APPLE)
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(linux|windows)/")
-else()
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(macos|windows)/")
+if(CMAKE_CXX_STANDARD GREATER_EQUAL 20)
+  target_sources(mental1104 PRIVATE
+    src/concurrency/coroutine/coroutine_scheduler.cpp
+    src/concurrency/coroutine/task.cpp)
+  if(HAVE_ASYNC_SIMPLE AND TARGET ASYNC_SIMPLE::headers)
+    target_sources(mental1104 PRIVATE src/concurrency/coroutine/async_simple_scheduler.cpp)
+  endif()
 endif()
 
-# 加密使用独立的可选依赖；关闭时不改变原有主库的链接要求。
+# 退避实现由主库和独立 HTTP 库复用。
+add_library(m1104_backoff OBJECT src/resilience/exponential_backoff.cpp)
+target_include_directories(m1104_backoff PRIVATE "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(m1104_backoff PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_sources(mental1104 PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
+
+if(WIN32)
+  target_sources(mental1104 PRIVATE src/os/windows/filesystem.cpp src/os/windows/move.cpp)
+else()
+  target_sources(mental1104 PRIVATE src/os/posix/filesystem.cpp src/os/posix/move.cpp)
+  if(APPLE)
+    target_sources(mental1104 PRIVATE src/os/macos/filesystem.cpp)
+  else()
+    target_sources(mental1104 PRIVATE src/os/linux/filesystem.cpp)
+  endif()
+endif()
+
 option(M1104_ENABLE_ENCRYPTION "Build AES encryption using OpenSSL Crypto" OFF)
 if(M1104_ENABLE_ENCRYPTION)
   find_package(OpenSSL REQUIRED)
-else()
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/encryption\\.cpp$")
+  target_sources(mental1104 PRIVATE src/crypto/encryption.cpp)
+  target_link_libraries(mental1104 PRIVATE OpenSSL::Crypto)
 endif()
 
 # 实现迁入共享库后仍按能力检查依赖，避免原来的可选头文件变成基础库的硬依赖。
@@ -61,52 +83,27 @@ int main() { boost::multiprecision::mpfr_float value(1); return value == 1 ? 0 :
   cmake_pop_check_state()
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/json.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/modules/json.cmake")
 set(M1104_HAS_REDIS_LOCK FALSE)
 if(M1104_ENABLE_REDIS_LOCK AND TARGET HIREDIS::lib AND TARGET REDISPP::lib)
   set(M1104_HAS_REDIS_LOCK TRUE)
-else()
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/redis_lock\\.cpp$")
+  target_sources(mental1104 PRIVATE src/redis/redis_lock.cpp)
 endif()
-set(M1104_HAS_HIGH_PRECISION FALSE)
-if(_m1104_numeric_compatible)
-  set(M1104_HAS_HIGH_PRECISION TRUE)
-else()
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/high_precision_decimal\\.cpp$")
+set(M1104_HAS_HIGH_PRECISION ${_m1104_numeric_compatible})
+if(M1104_HAS_HIGH_PRECISION)
+  target_sources(mental1104 PRIVATE src/math/high_precision_decimal.cpp)
 endif()
 set(M1104_HAS_BOOST_ASIO FALSE)
 if(M1104_ENABLE_BOOST_ASIO AND M1104_BOOST_INCLUDE_DIR)
   set(M1104_HAS_BOOST_ASIO TRUE)
-else()
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/concurrency/boost_asio_executor\\.cpp$")
+  target_sources(mental1104 PRIVATE src/concurrency/thread/boost_asio_executor.cpp)
 endif()
-# 栈回溯实现由 stacktrace.cmake 的对象库统一编译，避免主库与静态库各编译一份。
-list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/debug/stacktrace_(common|posix|windows)\\.c$")
-if (M1104_CORE_SOURCES)
-  add_library(mental1104 SHARED ${M1104_CORE_SOURCES})
-else()
-  add_library(mental1104 SHARED EXCLUDE_FROM_ALL)
-endif()
-target_compile_features(mental1104 PUBLIC cxx_std_17)
-target_sources(mental1104 PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
 target_include_directories(mental1104 PUBLIC
   ${PROJECT_SOURCE_DIR}/include
   PRIVATE ${PROJECT_SOURCE_DIR}/src
 )
 find_package(Threads REQUIRED)
 target_link_libraries(mental1104 PUBLIC Threads::Threads)
-if(M1104_ENABLE_ENCRYPTION)
-  target_link_libraries(mental1104 PRIVATE OpenSSL::Crypto)
-endif()
-if(M1104_HAS_JSON_RAPIDJSON)
-  target_include_directories(mental1104 SYSTEM PRIVATE "${M1104_RAPIDJSON_INCLUDE_DIR}")
-endif()
-if(M1104_HAS_JSON_NLOHMANN)
-  target_include_directories(mental1104 SYSTEM PRIVATE "${M1104_NLOHMANN_JSON_INCLUDE_DIR}")
-endif()
-if(M1104_HAS_JSON_CJSON)
-  target_link_libraries(mental1104 PRIVATE CJSON::headers CJSON::lib)
-endif()
 if(M1104_HAS_REDIS_LOCK)
   # 公开头与实现必须采用相同 redis++ 标准配置，链接库则属于运行时实现依赖。
   target_link_libraries(mental1104 PUBLIC REDISPP::headers HIREDIS::headers
@@ -153,7 +150,7 @@ if (HAVE_ASYNC_SIMPLE AND TARGET ASYNC_SIMPLE::headers)
     DESTINATION include FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
 endif()
 set(M1104_BUILD_HAS_ASYNC_SIMPLE ${HAVE_ASYNC_SIMPLE})
-configure_file("${PROJECT_SOURCE_DIR}/cmake/build_config.h.in"
+configure_file("${PROJECT_SOURCE_DIR}/cmake/templates/build_config.h.in"
   "${CMAKE_CURRENT_BINARY_DIR}/include/mental1104/build_config.h" @ONLY)
 target_include_directories(mental1104 BEFORE PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/include")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/include/mental1104/build_config.h"

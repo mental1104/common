@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "mental1104/log.h"
+#include "mental1104/logging/log.h"
 
 namespace {
 

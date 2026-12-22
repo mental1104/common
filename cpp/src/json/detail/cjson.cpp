@@ -9,7 +9,7 @@
 #include "mental1104/json/codec.h"
 
 #if M1104_HAS_JSON_CJSON
-#include "mental1104/common/c_api_compat.h"
+#include "mental1104/c_api/c_api_compat.h"
 COMMON_EXTERN_C_BEGIN
 #if M1104_HAS_INCLUDE("cJSON/cJSON.h")
 #include <cJSON/cJSON.h>

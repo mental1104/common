@@ -10,7 +10,7 @@
 #include <string>
 #include <type_traits>
 
-#include "mental1104/std/compat/string_view_support.h"
+#include "mental1104/std/string_view_support.h"
 #include <optional>
 
 namespace mental1104 {

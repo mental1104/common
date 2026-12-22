@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "os/filesystem_internal.h"
-#include "mental1104/c_api_raii.h"
+#include "mental1104/c_api/c_api_raii.h"
 
 namespace mental1104 {
 namespace os {

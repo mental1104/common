@@ -1,6 +1,6 @@
 #include "mental1104/mqtt/client.h"
 
-#include "mental1104/log.h"
+#include "mental1104/logging/log.h"
 
 #include <atomic>
 #include <condition_variable>
