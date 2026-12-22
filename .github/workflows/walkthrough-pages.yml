@@ -202,7 +202,8 @@ jobs:
                 })
 
             expected = []
-            for std in (11, 14, 17, 20, 23):
+            stds = [17, 20, 23]
+            for std in stds:
               expected.extend([
                 ("linux", "clangpp", std),
                 ("linux", "gpp", std),
@@ -279,7 +280,6 @@ jobs:
             )
 
             os_list = ["linux", "macos", "windows"]
-            stds = [11, 14, 17, 20, 23]
             comp_by_os = {"linux": ["clangpp", "gpp"], "macos": ["clangpp", "gpp"], "windows": ["msvc"]}
 
             def cell(osn, cs, st):
@@ -302,7 +302,7 @@ jobs:
             <h2>Matrix</h2>
             <table border=\"1\" cellpadding=\"6\" cellspacing=\"0\">
               <thead>
-                <tr><th>platform / compiler</th><th>C++11</th><th>C++14</th><th>C++17</th><th>C++20</th><th>C++23</th></tr>
+                <tr><th>platform / compiler</th>{''.join(f'<th>C++{st}</th>' for st in stds)}</tr>
               </thead>
               <tbody>
                 {''.join(rows)}

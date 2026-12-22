@@ -19,7 +19,7 @@ message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 
 # 指定希望使用 C++23；允许通过 -DCMAKE_CXX_STANDARD / -DCXX_STD 或环境变量 CXX_STD 覆盖。
 # REQUIRED=ON 表示必须满足所指定标准，否则配置失败。
-set(CXX_STD "" CACHE STRING "Override C++ standard (e.g., 20, 23)")
+set(CXX_STD "" CACHE STRING "Override C++ standard (minimum 17, default 23)")
 if(NOT DEFINED CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD STREQUAL "")
   if(CXX_STD)
     set(CMAKE_CXX_STANDARD ${CXX_STD})
@@ -28,6 +28,10 @@ if(NOT DEFINED CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD STREQUAL "")
   else()
     set(CMAKE_CXX_STANDARD 23)
   endif()
+endif()
+# CMake 用 98 表示 C++98，不能只按数字大小判断。依赖准备前拒绝旧标准。
+if(CMAKE_CXX_STANDARD STREQUAL "98" OR CMAKE_CXX_STANDARD LESS 17)
+  message(FATAL_ERROR "mental1104 requires C++17 or newer (requested C++${CMAKE_CXX_STANDARD})")
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 message(STATUS "CXX_STANDARD = ${CMAKE_CXX_STANDARD}")

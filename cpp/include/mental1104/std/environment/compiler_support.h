@@ -37,6 +37,10 @@
 #define M1104_HAS_CXX23 ((M1104_CPLUSPLUS >= M1104_CXX23) ? 1 : 0)
 #define M1104_HAS_CXX26 ((M1104_CPLUSPLUS >= M1104_CXX26) ? 1 : 0)
 
+#if !M1104_HAS_CXX17
+#error "mental1104 requires C++17 or newer"
+#endif
+
 // __has_include wrapper: returns 1 when the header is reachable via the normal
 // include search path.
 #if defined(__has_include)

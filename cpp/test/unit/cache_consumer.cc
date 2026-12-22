@@ -15,8 +15,7 @@ struct MoveOnly {
 };
 }  // namespace
 
-// 独立消费程序不链接 GoogleTest，实际按库标准编译；也可直接用 -std=c++11
-// -fno-elide-constructors 编译，验证工厂返回对象不依赖强制复制消除。
+// 独立消费程序不链接 GoogleTest，实际按库标准编译。
 int main() {
     auto lru = mental1104::make_lru_cache(MoveOnly());
     if (lru(std::string("a")) != 43 || lru(std::string("a")) != 43 ||

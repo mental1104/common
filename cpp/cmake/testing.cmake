@@ -66,13 +66,6 @@ set(M1104_SKIP_TESTS "")
 if(NOT M1104_ENABLE_ENCRYPTION)
   list(APPEND M1104_SKIP_TESTS test_encryption)
 endif()
-# 新版 GoogleTest 会将测试驱动提升至 C++17。按实际库标准独立编译消费端，
-# 避免 optional/string_view 与 C++11/14 库的公开表示不一致。
-get_target_property(_m1104_gtest_features gtest INTERFACE_COMPILE_FEATURES)
-if(CMAKE_CXX_STANDARD LESS 17 AND "cxx_std_17" IN_LIST _m1104_gtest_features)
-  list(APPEND M1104_SKIP_TESTS test_json test_string_utils)
-  message(STATUS "GoogleTest requires C++17; JSON and string utilities use separate standard-matched linkage consumers")
-endif()
 if(NOT M1104_HAS_JSON)
   list(APPEND M1104_SKIP_TESTS test_json test_linkage)
 endif()
@@ -305,7 +298,7 @@ if (BUILD_THIRD_LIBS_FROM_SOURCE)
   endforeach()
 endif()
 
-# string_view 在 C++11/14 与 C++17+ 的公开签名不同，消费端不继承 GoogleTest 的标准。
+# 独立消费端按库的标准编译，不继承 GoogleTest 的标准。
 add_executable(test_string_utils_consumer "${TEST_DIR}/string_utils_consumer.cc")
 target_link_libraries(test_string_utils_consumer PRIVATE mental1104)
 set_target_properties(test_string_utils_consumer PROPERTIES

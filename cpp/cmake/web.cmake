@@ -1,12 +1,4 @@
 # Web 目标复用主工程入口，声明、实现与测试保留在各自已有目录。
-if(DEFINED CMAKE_CXX_STANDARD AND CMAKE_CXX_STANDARD LESS 17)
-  message(FATAL_ERROR "mental1104_web requires C++17 or newer; disable M1104_ENABLE_WEB for older core builds")
-endif()
-if(NOT DEFINED CMAKE_CXX_STANDARD)
-  # 先明确标准，再加载第三方 CMake 包，避免旧版 Filesystem 探测写入空标准。
-  set(CMAKE_CXX_STANDARD 17)
-endif()
-
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)

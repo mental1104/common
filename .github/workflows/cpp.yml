@@ -30,7 +30,7 @@ jobs:
           --health-interval=5s --health-timeout=3s --health-retries=5
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(inputs.full_matrix && '{"compiler":["gcc","clang"],"cxx_std":["11","14","17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"compiler":["gcc"],"cxx_std":["23"]}') }}
+      matrix: ${{ fromJson(inputs.full_matrix && '{"compiler":["gcc","clang"],"cxx_std":["17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"compiler":["gcc"],"cxx_std":["23"]}') }}
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       GCOV: gcov
@@ -181,7 +181,7 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [clang, gcc]
-        cxx_std: ["11", "14", "17", "20", "23"]
+        cxx_std: ["17", "20", "23"]
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       CC: ${{ matrix.compiler == 'clang' && 'clang' || 'gcc' }}
@@ -294,7 +294,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cxx_std: ["11", "14", "17", "20", "23"]
+        cxx_std: ["17", "20", "23"]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }};${{ github.workspace }}/devops

@@ -7,12 +7,13 @@
 /// 最小完整用法：用版本宏选择编译分支，再在普通表达式中读取同一标记。
 TEST(CompilerSupportTest, SelectLanguageBranch) {
     // 条件编译结果必须与普通表达式一致；此过程无需运行时资源。
-#if M1104_HAS_CXX17
+#if M1104_HAS_CXX20
     const int selected = 1;
 #else
     const int selected = 0;
 #endif
-    EXPECT_EQ(selected, M1104_HAS_CXX17);
+    EXPECT_EQ(1, M1104_HAS_CXX17);
+    EXPECT_EQ(selected, M1104_HAS_CXX20);
 }
 
 /// 公开标记保持 int 类型的 0/1，并可安全嵌入调用方的算术表达式。

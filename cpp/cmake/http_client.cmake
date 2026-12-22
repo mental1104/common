@@ -1,4 +1,4 @@
-# HTTP 公共流程使用 C++11；独立于 C++17 Web Server。
+# HTTP 客户端独立于 Web Server。
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
@@ -9,7 +9,7 @@ set(M1104_HAS_HTTP_DROGON 0)
 set(_http_root "${CMAKE_CURRENT_LIST_DIR}/..")
 add_library(mental1104_http SHARED "${_http_root}/src/web/http_client.cpp")
 add_library(mental1104::http ALIAS mental1104_http)
-target_compile_features(mental1104_http PUBLIC cxx_std_11)
+target_compile_features(mental1104_http PUBLIC cxx_std_17)
 # 退避实现只在对象库编译一次；独立安装 HTTP 不需要加载整个主库。
 target_sources(mental1104_http PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
 target_link_libraries(mental1104_http PRIVATE Threads::Threads)
@@ -54,9 +54,6 @@ int main() { httplib::Client c(\"https://localhost\"); c.set_max_timeout(std::ch
   list(APPEND _http_targets mental1104_http_httplib)
 endif()
 if(M1104_HTTP_WITH_DROGON)
-  if(CMAKE_CXX_STANDARD LESS 17)
-    message(FATAL_ERROR "Drogon HTTP client requires C++17; disable M1104_HTTP_WITH_DROGON for C++11/14")
-  endif()
   # 旧 Trantor 的 TLS 主机名校验不满足公共安全契约，不能仅检测 Drogon 版本。
   find_package(Trantor 1.5.29 CONFIG REQUIRED)
   find_package(Drogon 1.9.14 CONFIG REQUIRED)

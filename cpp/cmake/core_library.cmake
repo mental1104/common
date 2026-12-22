@@ -22,11 +22,6 @@ else()
   list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/os/(macos|windows)/")
 endif()
 
-# mDNS 的现有公开接口使用 std::optional；低标准构建不编译其 C++17 运行时。
-if(CMAKE_CXX_STANDARD LESS 17)
-  list(FILTER M1104_CORE_SOURCES EXCLUDE REGEX "/src/network/mdns\\.cpp$")
-endif()
-
 # 加密使用独立的可选依赖；关闭时不改变原有主库的链接要求。
 option(M1104_ENABLE_ENCRYPTION "Build AES encryption using OpenSSL Crypto" OFF)
 if(M1104_ENABLE_ENCRYPTION)
@@ -92,6 +87,7 @@ if (M1104_CORE_SOURCES)
 else()
   add_library(mental1104 SHARED EXCLUDE_FROM_ALL)
 endif()
+target_compile_features(mental1104 PUBLIC cxx_std_17)
 target_sources(mental1104 PRIVATE $<TARGET_OBJECTS:m1104_backoff>)
 target_include_directories(mental1104 PUBLIC
   ${PROJECT_SOURCE_DIR}/include
