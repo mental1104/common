@@ -139,6 +139,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(((inputs.enable_go_prerelease == false || inputs.enable_go_prerelease == 'false') || vars.CI_ENABLE_GO_PRERELEASE == 'false') && '{"go":["1.22.x","1.23.x"]}' || '{"go":["1.22.x","1.23.x","1.24.x","1.25.x"]}') }}
     env:
+      # Go 1.22 内置链接器可能省略 LC_UUID，macOS 26 的 dyld 会拒绝启动。
+      GOFLAGS: ${{ matrix.go == '1.22.x' && '-ldflags=-linkmode=external' || '' }}
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/devops
     defaults:
       run:
