@@ -99,8 +99,8 @@ def _verify_cpp(env: Mapping[str, str]) -> None:
         tmp_path = Path(tmp)
         src = tmp_path / "verify.cpp"
         src.write_text(
-            "#include <mental1104/concurrency/thread/thread_util.h>\n"
-            "#include <mental1104/core/cache.h>\n"
+            "#include <mental1104/core/concurrency/thread/thread_util.h>\n"
+            "#include <mental1104/core/cache/cache.h>\n"
             "\n"
             "int main() {\n"
             "  ThreadPool pool(1);\n"

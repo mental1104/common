@@ -4,8 +4,8 @@
 #include <string>
 #include <string_view>
 
-#include "mental1104/common/c_api_compat.h"
-#include "mental1104/json/codec.h"
+#include "mental1104/foundation/c_api/c_api_compat.h"
+#include "mental1104/extensions/json/codec.h"
 
 namespace mental1104_export_layer {
 
@@ -15,7 +15,6 @@ struct JsonParseResult {
     std::size_t offset{0};
 };
 
-// Wrap the project-provided JSON parser.
 JsonParseResult parse_json(std::string_view input,
                            mental1104::JsonParser parser = mental1104::JsonParser::CJSON);
 

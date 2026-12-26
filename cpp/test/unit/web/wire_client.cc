@@ -16,12 +16,6 @@ namespace ws = beast::websocket;
 using tcp = asio::ip::tcp;
 using namespace mental1104::web;
 
-/// 运行一个异步网络操作，截止时间到达时关闭底层套接字，回调全部完成后才返回。
-/// @tparam Start 接受完成回调的异步操作发起函数。
-/// @param io 客户端拥有的事件循环。
-/// @param socket 要取消的底层套接字。
-/// @param start 发起当前操作，不保存其借用。
-/// @return 操作结果；超时作为明确错误返回，不依赖 CTest 杀进程。
 template <class Start>
 beast::error_code run(asio::io_context &io, tcp::socket &socket, Start start) {
     io.restart();
@@ -48,18 +42,12 @@ beast::error_code run(asio::io_context &io, tcp::socket &socket, Start start) {
     return timed_out ? beast::error_code(asio::error::timed_out) : result;
 }
 
-/// 将网络错误转成带操作上下文的测试异常。
-/// @param error 当前操作结果。
-/// @param operation 操作名称，仅用于失败诊断。
 void checked(beast::error_code error, const char *operation) {
     if (error)
         throw std::runtime_error(
             std::string(operation) + ": " + error.message());
 }
 
-/// 将公共请求方法映射到独立客户端的协议类型。
-/// @param method 公共方法。
-/// @return 客户端方法；非法枚举使测试失败。
 http::verb verb(Method method) {
     switch (method) {
         case Method::Get:
@@ -80,12 +68,6 @@ http::verb verb(Method method) {
     throw std::invalid_argument("invalid client method");
 }
 
-/// 使用同一 HTTP 编解码过程测试明文流或 TLS 流。
-/// @tparam Stream 独立客户端的网络流类型。
-/// @param io 客户端事件循环。
-/// @param stream 已连接且完成可选 TLS 握手的流。
-/// @param message 要发送的请求。
-/// @return 从网络完整解析的响应。
 template <class Stream>
 WireResponse exchange(asio::io_context &io, Stream &stream,
     http::request<http::string_body> &message) {

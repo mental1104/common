@@ -34,21 +34,15 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        continue-on-error: true
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: ${{ matrix.java }}
           cache: "maven"
+      - name: Verify standalone core
+        run: |
+          mvn -B -f java/pom.xml verify
       - name: Setup Java
         continue-on-error: true
         run: ./dev setup-java
@@ -129,15 +123,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        continue-on-error: true
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -225,9 +210,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        continue-on-error: true
-        run: python -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

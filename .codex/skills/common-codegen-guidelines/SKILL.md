@@ -10,7 +10,7 @@ This repository is a multi-language common-library workspace, so generated code 
 
 ## Required Workflow
 
-1. Treat `.codex/skills/common-codegen-guidelines` as the live repository workflow guidance. Documentation ownership, directory organization, C++ declaration/implementation boundaries, and the minimum-complete-usage first-test rule are maintained directly in root `AGENTS.md` at the user's explicit request; read and follow them before creating or modifying code, tests, or examples. Other archived AGENTS guidance remains under this skill.
+1. Treat `.codex/skills/common-codegen-guidelines` as the live repository workflow guidance. Core/extension isolation, documentation ownership, directory organization, C++ declaration/implementation boundaries, and the minimum-complete-usage first-test rule are maintained directly in root `AGENTS.md` at the user's explicit request; read and follow them before creating or modifying code, tests, or examples. Other archived AGENTS guidance remains under this skill.
 2. Read the nearest existing implementation, tests, README, build file, and devtool command for the language you are touching. When compatibility may be affected, also inspect the matching `.github/workflows/` workflow and `.github/actions/` local actions.
 3. For non-trivial code generation, read `references/repo-style.md`; for historical recent-work context or detailed archived rules, read `references/agents-archive.md`.
 4. Keep edits close to the existing module boundary. Prefer extending current helpers, aliases, registries, and command wrappers over adding a parallel style.
@@ -46,7 +46,7 @@ Generated code must satisfy these repository conditions:
 - 可复用脚本
 - CLI 入口
 
-公共能力的文档归属以根 `AGENTS.md` 为准；C++ 使用相邻注释和测试首例，不维护语言 README。其他语言新增或修改公共能力时，更新对应语言目录的 `README.md`。
+公共能力的文档归属以根 `AGENTS.md` 为准；C++ 注释范围遵循该文件，用法以测试首例为准，不维护语言 README。其他语言新增或修改公共能力时，更新对应语言目录的 `README.md`。
 
 根目录 `README.md` 保持为高层导航页。函数、类、类型和脚本的详细用法应写入语言专属 README，例如：
 

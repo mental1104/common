@@ -6,7 +6,13 @@
 
 此 README 是面向调用方用法文档的导航入口，不展开每个函数或类。C++ 用法以测试文件首例为入口，其他语言的详细用法由各语言 README 维护。
 
-C++ 支持在仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。
+各语言默认提供标准库核心，平台能力与第三方封装按需启用。各语言 README 列出对应安装方式，开发测试命令会额外准备测试和扩展依赖。
+
+C++ 默认构建 `mental1104::core`，安装后用 `find_package(mental1104Core CONFIG REQUIRED)` 加载。完整共享库及开发测试使用 `-DM1104_BUILD_EXTENSIONS=ON` 或 `./dev build-cpp`。仓库根目录用 `cmake -S . -B build` 配置，接着运行 `cmake --build build` 和 `ctest --test-dir build`。
+
+C++ 的 [mDNS 接口](./cpp/test/unit/platform/network/mdns_consumer.cc) 尚未接入 Avahi 或 Bonjour。即使服务信息完整，`Publish` 也会返回 `false`，`FindByKey` 返回空结果，`Stop` 可重复调用。
+
+CMake 构建目标和安装包兼容原头文件路径。直接使用源码目录 `-Icpp/include` 的调用方需改用分层路径，参见 [核心消费测试](./cpp/test/unit/linkage/core_consumer.cc)。使用原 C++ 共享库的调用方需要用匹配的头文件重新编译。普通线程池不再继承 async_simple 的执行器，第三方调度通过组合接入。使用 Boost 和 async_simple 协程池时分别包含 `mental1104/extensions/concurrency/mn/boost_mn_coroutine_pool.h` 和 `mental1104/extensions/concurrency/mn/async_simple_mn_coroutine_pool.h`。
 
 NAS 工作区统一使用独立部署的 `code-server` 作为开发环境，在其终端进入仓库根目录运行 `./dev`；开发服务的镜像与部署配置由仓库外维护。
 

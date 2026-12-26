@@ -41,20 +41,12 @@ thread_local bool backend_io_thread = false;
 /// 模拟业务回调在 std::function 复制时抛异常，验证复制发生在捕获边界内。
 struct CopyFailureHandler {
     std::shared_ptr<bool> fail;
-    /// 保存控制开关，初始构造不模拟失败。
-    /// @param flag 测试拥有的失败开关。
     explicit CopyFailureHandler(std::shared_ptr<bool> flag)
         : fail(std::move(flag)) {}
-    /// 根据开关模拟非标准复制异常。
-    /// @param other 要复制的回调。
     CopyFailureHandler(const CopyFailureHandler &other) : fail(other.fail) {
         if (*this->fail) throw 42;
     }
-    /// 移动只转移控制开关，不触发复制失败。
     CopyFailureHandler(CopyFailureHandler &&) noexcept = default;
-    /// 提供可注册的空回调；该测试不启动服务。
-    /// @param request 不使用的请求快照。
-    /// @param respond 不使用的响应入口。
     void operator()(Request request, Respond respond) const {
         (void)request;
         (void)respond;
@@ -64,20 +56,13 @@ struct CopyFailureHandler {
 /// 只实现受保护钩子的替代后端，验证公共约束无需复制到派生类。
 class TestServer final : public Server {
 public:
-    /// 保存测试控制与失败模式；公共配置交由基类校验。
-    /// @param control 共享同步控制，测试结束前持续有效。
-    /// @param mode 后端模拟的失败位置。
-    /// @param options 只读公共配置。
     explicit TestServer(std::shared_ptr<BackendControl> control,
         RunMode mode = RunMode::Normal,
         const ServerOptions &options = ServerOptions{})
         : Server(options), control_(std::move(control)), mode_(mode) {}
-    /// 派生状态仍有效时停止并等待，验证基类无需析构虚分派。
     ~TestServer() override { this->shutdown(); }
 
 protected:
-    /// 记录基类传入的冻结配置；可在部分配置后模拟失败。
-    /// @param configuration 基类提供的只读注册结果。
     void do_configure(const Configuration &configuration) override {
         std::lock_guard<std::mutex> lock(this->control_->mutex);
         this->control_->stages.push_back(Stage::Configure);
@@ -87,8 +72,6 @@ protected:
             throw std::runtime_error("configuration failure");
     }
 
-    /// 模拟监听期间的阻塞与失败，返回后由基类完成启动通知。
-    /// @return 测试使用的固定监听地址。
     Endpoint do_listen() override {
         {
             std::unique_lock<std::mutex> lock(this->control_->mutex);
@@ -105,7 +88,6 @@ protected:
         return Endpoint{"127.0.0.1", 12345};
     }
 
-    /// 模拟事件循环，验证自等待保护后阻塞到停止。
     void do_run_event_loop() override {
         {
             std::lock_guard<std::mutex> lock(this->control_->mutex);
@@ -121,13 +103,11 @@ protected:
         this->control_->finished = true;
     }
 
-    /// 记录统一清理阶段，允许在配置或监听尚未完成时调用。
     void do_cleanup() noexcept override {
         std::lock_guard<std::mutex> lock(this->control_->mutex);
         this->control_->stages.push_back(Stage::Cleanup);
     }
 
-    /// 重入公共停止以检验锁边界；公共状态机应当阻止第二次钩子调用。
     void do_request_stop() noexcept override {
         this->control_->stop_calls.fetch_add(1);
         this->request_stop();
@@ -137,8 +117,6 @@ protected:
         }
         this->control_->changed.notify_all();
     }
-    /// 返回测试模拟的 SDK I/O 线程标志。
-    /// @return 当前测试线程标记为 I/O 时返回 true。
     bool do_is_io_thread() const noexcept override { return backend_io_thread; }
 
 private:
@@ -146,7 +124,6 @@ private:
     RunMode mode_;
 };
 
-/// 不依赖 SDK 的后端同样执行公共配置校验、重复检查和启动冻结。
 TEST(ServerLifecycle, RegistrationIsValidatedAndFrozen) {
     const auto control = std::make_shared<BackendControl>();
     ServerOptions invalid;
@@ -186,7 +163,6 @@ TEST(ServerLifecycle, RegistrationIsValidatedAndFrozen) {
         control->stages);
 }
 
-/// 回调复制失败返回 false 且不留下半条路由，同一路径随后仍可正常注册。
 TEST(ServerLifecycle, HandlerCopyFailureReturnsFalseWithoutInsertingRoute) {
     const auto control = std::make_shared<BackendControl>();
     TestServer server(control);
@@ -210,7 +186,6 @@ TEST(ServerLifecycle, HandlerCopyFailureReturnsFalseWithoutInsertingRoute) {
     EXPECT_FALSE(server.add_websocket("/copy", socket));
 }
 
-/// 扩容后的索引仍能识别早期与末尾路由，HTTP 与 WebSocket 使用独立唯一键。
 TEST(ServerLifecycle, RouteIndexesSurviveGrowthAndConfigurationFreeze) {
     const auto control = std::make_shared<BackendControl>();
     TestServer server(control);
@@ -237,7 +212,6 @@ TEST(ServerLifecycle, RouteIndexesSurviveGrowthAndConfigurationFreeze) {
     EXPECT_TRUE(server.wait());
 }
 
-/// 同时注册同一路由只能有一次成功，重复检查与保存必须共用状态锁。
 TEST(ServerLifecycle, ConcurrentDuplicateRegistrationHasOneWinner) {
     const auto control = std::make_shared<BackendControl>();
     TestServer server(control);
@@ -249,7 +223,6 @@ TEST(ServerLifecycle, ConcurrentDuplicateRegistrationHasOneWinner) {
     EXPECT_NE(first.get(), second.get());
 }
 
-/// 尚未启动的取消不调用 SDK 停止，也不允许随后启动。
 TEST(ServerLifecycle, CancellationBeforeStart) {
     const auto control = std::make_shared<BackendControl>();
     TestServer server(control);
@@ -261,7 +234,6 @@ TEST(ServerLifecycle, CancellationBeforeStart) {
     EXPECT_EQ(0U, control->stop_calls.load());
 }
 
-/// 启动中取消先清理再返回失败，不进入事件循环或调用运行期停止钩子。
 TEST(ServerLifecycle, CancellationDuringStartup) {
     const auto control = std::make_shared<BackendControl>();
     control->release_start = false;
@@ -292,7 +264,6 @@ TEST(ServerLifecycle, CancellationDuringStartup) {
     EXPECT_EQ(0U, control->stop_calls.load());
 }
 
-/// 配置/监听失败先清理再返回启动失败，事件循环失败由 wait 返回 false。
 TEST(ServerLifecycle, FailuresTerminateStartupOrWait) {
     for (const auto mode :
         {RunMode::FailConfigure, RunMode::FailListen, RunMode::FailUnknown}) {
@@ -321,7 +292,6 @@ TEST(ServerLifecycle, FailuresTerminateStartupOrWait) {
         control->stages);
 }
 
-/// SDK I/O 线程不能 wait；派生类析构随后自动请求停止并等待真实退出。
 TEST(ServerLifecycle, IoWaitGuardAndDestructorCleanup) {
     const auto control = std::make_shared<BackendControl>();
     {

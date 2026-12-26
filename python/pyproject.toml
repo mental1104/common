@@ -10,10 +10,25 @@ authors = [
   { name = "mental1104", email = "mental1104@gmail.com" }
 ]
 requires-python = ">=3.7"
-dynamic = ["dependencies"]
+dependencies = []
+
+[project.optional-dependencies]
+compat = ["typing_extensions", "tzdata ; sys_platform == 'win32'", "backports.zoneinfo ; python_version < '3.9'"]
+pdf = ["pypdf"]
+plot = ["matplotlib"]
+crypto = ["pycryptodome"]
+json = ["ujson", "orjson"]
+yaml = ["ruamel.yaml"]
+web = ["requests", "aiohttp", "fastapi", "starlette", "httpx"]
+db = [
+    "sqlalchemy", "greenlet", "aiosqlite", "psycopg", "pymysql", "asyncmy",
+    "psycopg2-binary>=2.9 ; sys_platform != 'win32' and (python_version >= '3.9' or sys_platform != 'darwin')",
+    "clickhouse-connect", "clickhouse_sqlalchemy", "redis>=5", "pymongo", "motor",
+]
+mq = [
+    "protobuf", "pulsar-client[avro]>=2.10 ; sys_platform != 'win32'",
+    "confluent-kafka ; sys_platform != 'win32' and python_version < '3.13'",
+]
 
 [tool.setuptools.packages.find]
-exclude = ["test", "test.*"]
-
-[tool.setuptools.dynamic]
-dependencies = { file = ["requirements.txt"] }
+include = ["mental1104", "mental1104.*"]

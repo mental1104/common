@@ -5,18 +5,15 @@
 #include <future>
 
 #include "backend.h"
-#include "mental1104/web/drogon_server.h"
+#include "mental1104/extensions/web/drogon_server.h"
 
 namespace web_test {
-/// 只有此翻译单元依赖被测 SDK；公共场景不认识 Drogon。
-/// @return 工厂与实际 TLS 能力。
 const Backend &backend() {
     static const Backend value{"drogon", mental1104::web::make_drogon_server,
         drogon::app().supportSSL()};
     return value;
 }
 
-/// 单进程运行次数限制是 Drogon 专属行为，不强加给未来的其他实现。
 TEST(DrogonOnly, SecondRuntimeIsRejected) {
     using namespace mental1104::web;
     std::unique_ptr<Server> first, second;
@@ -29,7 +26,6 @@ TEST(DrogonOnly, SecondRuntimeIsRejected) {
     EXPECT_TRUE(first->wait());
 }
 
-/// 人为延迟 Linux 监听线程，确认 start 不会把 BeginningAdvice 当成监听就绪。
 TEST(DrogonOnly, StartWaitsUntilListenerAcceptsConnections) {
 #ifdef __linux__
     using namespace mental1104::web;

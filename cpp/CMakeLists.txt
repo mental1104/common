@@ -6,19 +6,32 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 # CMAKE_MODULE_PATH 初值通常为空（内建变量），但可能已被工具链文件/上层项目预设
 
 include(cmake/project_settings.cmake)
+include(cmake/portable.cmake)
+# 首次配置时保留已有的显式模块请求。之后以总开关为准，避免旧缓存重新启用扩展。
+set(_m1104_extensions_default OFF)
+if(M1104_ENABLE_WEB OR M1104_HTTP_WITH_HTTPLIB OR M1104_HTTP_WITH_DROGON
+    OR M1104_ENABLE_ENCRYPTION OR M1104_ENABLE_BOOST_ASIO OR M1104_ENABLE_JSON
+    OR M1104_ENABLE_REDIS_LOCK OR M1104_ENABLE_HIGH_PRECISION OR M1104_ENABLE_MQTT
+    OR M1104_ENABLE_KAFKA OR M1104_ENABLE_PULSAR OR M1104_REGISTER_BENCHMARK_TESTS)
+  set(_m1104_extensions_default ON)
+endif()
+option(M1104_BUILD_EXTENSIONS "Build platform and SDK modules and their development tests" ${_m1104_extensions_default})
+if(NOT M1104_BUILD_EXTENSIONS)
+  return()
+endif()
 include(cmake/bootstrap.cmake)
 include(cmake/deps.cmake)
 include(cmake/core_library.cmake)
-include(cmake/mq.cmake)
-include(cmake/mqtt.cmake)
-include(cmake/stacktrace.cmake)
-include(cmake/http_client.cmake)
-include(cmake/testing.cmake)
-include(cmake/benchmarks.cmake)
-include(cmake/coverage.cmake)
+include(cmake/modules/mq.cmake)
+include(cmake/modules/mqtt.cmake)
+include(cmake/modules/stacktrace.cmake)
+include(cmake/modules/http_client.cmake)
+include(cmake/testing/testing.cmake)
+include(cmake/testing/benchmarks.cmake)
+include(cmake/testing/coverage.cmake)
 
 # Web 目标在现有构建目录组织，主库默认保留原有依赖与兼容范围。
 option(M1104_ENABLE_WEB "Build the independent C++17 web module" OFF)
 if(M1104_ENABLE_WEB)
-  include(cmake/web.cmake)
+  include(cmake/modules/web.cmake)
 endif()
