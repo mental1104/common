@@ -1,6 +1,16 @@
 name: Go
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run the complete compatibility matrix"
+        type: boolean
+        default: true
+      verbose_logs:
+        description: "Enable verbose test output"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       full_matrix:
