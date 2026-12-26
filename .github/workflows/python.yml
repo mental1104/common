@@ -19,6 +19,8 @@ on:
 env:
   # 该独立子项目未参与 common 的构建和测试，公共 runner 只检出构建依赖。
   SKIP_SUBMODULES: cpp/lib/DataStructure
+  # 托管 runner 直接使用 PyPI，保留本地开发的镜像选择。
+  PIP_MIRROR_OPTS: --index-url https://pypi.org/simple
   PYTEST_ADDOPTS: ${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '-s -vv' }}
   PYTHONUNBUFFERED: ${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '1' }}
 
