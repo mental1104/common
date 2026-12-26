@@ -116,10 +116,10 @@ TEST(UniqueFdTest, MoveAssignmentClosesOldFdThenTransfersOwnership) {
     int first[2];
     int second[2];
     ASSERT_TRUE(make_pipe(first));
-    ASSERT_TRUE(make_pipe(second));
 
     mental1104::unique_fd owner(first[0]);
     mental1104::unique_fd first_write(first[1]);
+    ASSERT_TRUE(make_pipe(second));
     const int old_fd = first[0];
     const int new_fd = second[0];
     {
@@ -152,10 +152,10 @@ TEST(UniqueFdTest, ResetNewFdClosesOldFdAndOwnsNewFd) {
     int first[2];
     int second[2];
     ASSERT_TRUE(make_pipe(first));
-    ASSERT_TRUE(make_pipe(second));
 
     mental1104::unique_fd owner(first[0]);
     mental1104::unique_fd first_write(first[1]);
+    ASSERT_TRUE(make_pipe(second));
     mental1104::unique_fd second_write(second[1]);
     const int old_fd = first[0];
     const int new_fd = second[0];
@@ -194,14 +194,17 @@ TEST(UniqueFileTest, DefaultConstructedIsNull) {
 }
 
 TEST(UniqueFileTest, ClosesOwnedFileOnScopeExit) {
-    std::FILE *raw = make_tmp_file();
-    ASSERT_NE(raw, nullptr);
 #if !defined(_WIN32)
-    const int fd = ::fileno(raw);
-    ASSERT_TRUE(fd_is_open(fd));
+    int fd = -1;
 #endif
     {
+        std::FILE *raw = make_tmp_file();
         mental1104::unique_file file(raw);
+        ASSERT_NE(raw, nullptr);
+#if !defined(_WIN32)
+        fd = ::fileno(raw);
+        ASSERT_TRUE(fd_is_open(fd));
+#endif
         EXPECT_EQ(file.get(), raw);
     }
 #if !defined(_WIN32)
@@ -211,8 +214,8 @@ TEST(UniqueFileTest, ClosesOwnedFileOnScopeExit) {
 
 TEST(UniqueFileTest, MoveConstructTransfersOwnership) {
     std::FILE *raw = make_tmp_file();
-    ASSERT_NE(raw, nullptr);
     mental1104::unique_file file(raw);
+    ASSERT_NE(raw, nullptr);
 
     mental1104::unique_file moved(std::move(file));
 
@@ -221,15 +224,14 @@ TEST(UniqueFileTest, MoveConstructTransfersOwnership) {
 
 TEST(UniqueFileTest, MoveAssignmentClosesOldFileThenTransfersOwnership) {
     std::FILE *first = make_tmp_file();
-    std::FILE *second = make_tmp_file();
+    mental1104::unique_file owner(first);
     ASSERT_NE(first, nullptr);
+    std::FILE *second = make_tmp_file();
+    mental1104::unique_file replacement(second);
     ASSERT_NE(second, nullptr);
 #if !defined(_WIN32)
     const int old_fd = ::fileno(first);
 #endif
-    mental1104::unique_file owner(first);
-    mental1104::unique_file replacement(second);
-
     owner = std::move(replacement);
 
     EXPECT_EQ(owner.get(), second);
@@ -240,9 +242,9 @@ TEST(UniqueFileTest, MoveAssignmentClosesOldFileThenTransfersOwnership) {
 
 TEST(UniqueFileTest, ReleaseDoesNotCloseFile) {
     std::FILE *raw = make_tmp_file();
-    ASSERT_NE(raw, nullptr);
     {
         mental1104::unique_file file(raw);
+        ASSERT_NE(raw, nullptr);
         EXPECT_EQ(file.release(), raw);
         EXPECT_EQ(file.get(), nullptr);
     }
@@ -251,15 +253,15 @@ TEST(UniqueFileTest, ReleaseDoesNotCloseFile) {
 
 TEST(UniqueFileTest, ResetNewFileClosesOldFileAndOwnsNewFile) {
     std::FILE *first = make_tmp_file();
-    std::FILE *second = make_tmp_file();
+    mental1104::unique_file file(first);
     ASSERT_NE(first, nullptr);
+    std::FILE *second = make_tmp_file();
+    mental1104::unique_file replacement(second);
     ASSERT_NE(second, nullptr);
 #if !defined(_WIN32)
     const int old_fd = ::fileno(first);
 #endif
-    mental1104::unique_file file(first);
-
-    file.reset(second);
+    file.reset(replacement.release());
 
     EXPECT_EQ(file.get(), second);
 #if !defined(_WIN32)
@@ -269,12 +271,11 @@ TEST(UniqueFileTest, ResetNewFileClosesOldFileAndOwnsNewFile) {
 
 TEST(UniqueFileTest, ResetWithoutArgumentClosesAndInvalidates) {
     std::FILE *raw = make_tmp_file();
+    mental1104::unique_file file(raw);
     ASSERT_NE(raw, nullptr);
 #if !defined(_WIN32)
     const int fd = ::fileno(raw);
 #endif
-    mental1104::unique_file file(raw);
-
     file.reset();
 
     EXPECT_EQ(file.get(), nullptr);
