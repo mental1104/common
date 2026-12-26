@@ -24,6 +24,7 @@ jobs:
           fetch-depth: 0
 
       - name: Configure Pages
+        if: github.event.repository.has_pages == true
         uses: actions/configure-pages@v5
 
       - name: Setup Python (builder)
@@ -897,6 +898,8 @@ jobs:
           path: dist
 
   deploy:
+    # 关闭站点时依然构建并上传导览，只有已启用 Pages 的仓库才部署。
+    if: github.event.repository.has_pages == true
     needs: build
     runs-on: ubuntu-latest
     environment:
