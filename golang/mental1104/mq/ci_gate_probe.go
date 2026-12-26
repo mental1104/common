@@ -1,4 +1,6 @@
 package mq
 
-// 临时门禁实验用错误的关闭签名验证 Build Go 能阻断合并。
-var _ interface{ Close() error } = (*Producer)(nil)
+import "context"
+
+// 临时门禁实验恢复 Producer 的实际签名，验证同步提交能解除阻断。
+var _ interface{ Close(context.Context) error } = (*Producer)(nil)
