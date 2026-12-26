@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <iostream>
+#include <limits>
 
 #include "mental1104/platform/network/epoll_server.h"
 
@@ -37,7 +38,7 @@ static inline int poll_read_once(int rfd, int timeout_ms) {
 
 static void BM_DispatchOnce_Idle(benchmark::State &state) {
     mental1104::EpollServer srv;
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         int n = srv.dispatch_once(0);
         benchmark::DoNotOptimize(n);
     }
@@ -69,7 +70,7 @@ static void BM_Epoll_Pipe_Read_1B(benchmark::State &state) {
     });
 
     char c = 'x';
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         ssize_t w = ::write(wfd, &c, 1);
         if (w < 0) state.SkipWithError("write failed");
         srv.dispatch_once(0);
@@ -94,7 +95,7 @@ static void BM_Poll_Pipe_Read_1B(benchmark::State &state) {
 
     char c = 'x';
     size_t bytes = 0;
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         ssize_t w = ::write(wfd, &c, 1);
         if (w < 0) state.SkipWithError("write failed");
         int got = poll_read_once(rfd, 0);
@@ -110,7 +111,7 @@ BENCHMARK(BM_Poll_Pipe_Read_1B);
 static void BM_CallbackOnly(benchmark::State &state) {
     size_t cnt = 0;
     mental1104::EpollServer::EventCallback cb = [&](int) { ++cnt; };
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         cb(-1);
     }
     state.counters["calls"] = (double)cnt;
@@ -142,6 +143,11 @@ static bool ensure_fd_limit(size_t desired_fds) {
 static bool ensure_fd_budget_or_skip(
     benchmark::State &state, size_t pipe_count) {
     constexpr size_t EXTRA = 128;  // kqueue/epoll + benchmark overhead
+    if (pipe_count == 0 ||
+        pipe_count > (std::numeric_limits<size_t>::max() - EXTRA) / 2) {
+        state.SkipWithError("invalid pipe count");
+        return false;
+    }
     size_t desired = pipe_count * 2 + EXTRA;
     if (ensure_fd_limit(desired)) return true;
     std::cerr << "[bench] insufficient RLIMIT_NOFILE (need >= " << desired
@@ -204,7 +210,7 @@ static void BM_Epoll_ManyFds_Sparse(benchmark::State &state) {
     size_t cursor = 0;
     char one = 'x';
 
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (size_t k = 0; k < H; ++k) {
             size_t idx = (cursor + k) % N;
             ssize_t w = ::write(wfds[idx], &one, 1);
@@ -252,7 +258,7 @@ static void BM_Poll_ManyFds_Sparse(benchmark::State &state) {
     char one = 'x';
     size_t bytes = 0;
 
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (size_t k = 0; k < H; ++k) {
             size_t idx = (cursor + k) % N;
             ssize_t w = ::write(wfds[idx], &one, 1);

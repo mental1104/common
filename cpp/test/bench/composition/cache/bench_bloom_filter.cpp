@@ -48,7 +48,7 @@ static void BM_BloomFilter_Insert(benchmark::State &state) {
     const std::size_t n = static_cast<std::size_t>(state.range(0));
     auto keys = make_keys(n);
 
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         BloomFilter bf(n, 0.01);
         for (const auto &key : keys) {
             bf.insert(key);
@@ -71,7 +71,7 @@ static void BM_BloomFilter_Query(benchmark::State &state) {
     }
 
     const std::size_t total = keys.size() + misses.size();
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (const auto &key : keys) {
             benchmark::DoNotOptimize(bf.contains(key));
         }
@@ -105,7 +105,7 @@ static void BM_MapBackend_Mixed(benchmark::State &state) {
     queries.insert(queries.end(), present.begin(), present.begin() + hit_count);
     queries.insert(queries.end(), misses.begin(), misses.begin() + miss_count);
 
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (const auto &key : queries) {
             auto it = store.find(key);
             if (it == store.end()) {
@@ -152,7 +152,7 @@ static void BM_BloomGuardedBackend_Mixed(benchmark::State &state) {
 
     std::size_t skipped = 0;
     std::size_t false_positive_io = 0;
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (const auto &key : queries) {
             if (!bf.contains(key)) {
                 ++skipped;
