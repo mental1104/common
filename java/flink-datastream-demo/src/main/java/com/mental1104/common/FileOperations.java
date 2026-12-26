@@ -17,6 +17,7 @@ import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -49,11 +50,11 @@ public final class FileOperations {
     final int mode;
     final FileTime changed;
 
-    /** 读取 path 的身份、普通权限与时间；不支持身份比较的文件系统明确拒绝。 */
+    /** 读取 path 的身份、普通权限与时间；跨卷清理需要稳定的文件标识。 */
     Entry(Path path) throws IOException {
       this.path = path;
       this.basic = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-      if (basic.fileKey() == null)
+      if (basic.fileKey() == null && !Platform.isWindows())
         throw new IOException("source identity unavailable");
       if (Platform.isLinux() || Platform.isMac()) {
         Map<String, Object> attrs =
@@ -184,8 +185,26 @@ public final class FileOperations {
   private static void restore(Path target, Entry entry, boolean link) throws IOException {
     if (!link)
       Files.setAttribute(target, "unix:mode", entry.mode & 0777, LinkOption.NOFOLLOW_LINKS);
-    Files.getFileAttributeView(target, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-        .setTimes(entry.basic.lastModifiedTime(), null, null);
+    // JDK 11 的 setTimes 可能截断纳秒，或因拒绝打开符号链接而失败。
+    // 64 位 Linux 和 macOS 的 timespec 由两个连续的 long 组成。
+    if (Native.LONG_SIZE == 8 && (Platform.isLinux() || Platform.isMac())) {
+      Instant access = entry.basic.lastAccessTime().toInstant();
+      Instant modified = entry.basic.lastModifiedTime().toInstant();
+      long[] times = {
+          access.getEpochSecond(), access.getNano(), modified.getEpochSecond(), modified.getNano()};
+      int noFollow = Platform.isMac() ? 0x20 : 0x100;
+      try {
+        Function setTimes = NativeLibrary.getInstance(Platform.C_LIBRARY_NAME).getFunction("utimensat");
+        if (setTimes.invokeInt(
+                new Object[] {-1, target.toAbsolutePath().toString(), times, noFollow}) != 0)
+          throw new NativeIOException(Native.getLastError(), "cannot restore timestamps");
+      } catch (UnsatisfiedLinkError e) {
+        throw new IOException("utimensat unavailable", e);
+      }
+    } else {
+      Files.getFileAttributeView(target, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+          .setTimes(entry.basic.lastModifiedTime(), null, null);
+    }
   }
 
   /** 将 source 复制到私有 target，entries 追加快照，io 为本次 I/O 依赖；不跟随链接。 */
@@ -297,7 +316,16 @@ public final class FileOperations {
       throw new IOException("unsupported source type");
     try {
       Entry other = new Entry(dst);
-      if (Objects.equals(entry.basic.fileKey(), other.basic.fileKey()))
+      // Windows 的 fileKey 可能为空。普通文件按句柄比较，避免把两个空键视为同一项。
+      boolean aliases;
+      if (entry.basic.fileKey() != null && other.basic.fileKey() != null)
+        aliases = entry.basic.fileKey().equals(other.basic.fileKey());
+      else if (entry.basic.isSymbolicLink() || other.basic.isSymbolicLink())
+        aliases = src.toRealPath(LinkOption.NOFOLLOW_LINKS)
+                      .equals(dst.toRealPath(LinkOption.NOFOLLOW_LINKS));
+      else
+        aliases = Files.isSameFile(src, dst);
+      if (aliases)
         throw new IOException("source and target are aliases");
     } catch (NoSuchFileException ignored) { /* 最终冲突仍由原子命名裁决。 */
     }
