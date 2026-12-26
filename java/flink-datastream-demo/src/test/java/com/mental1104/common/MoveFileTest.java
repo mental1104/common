@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,6 +37,19 @@ class MoveFileTest {
     assertFalse(Files.exists(source));
   }
 
+  /** 验证同卷覆盖时拒绝硬链接别名，允许替换独立目标。 */
+  @Test
+  void overwriteChecksIdentity() throws IOException {
+    Path source = Files.writeString(root.resolve("source"), "new");
+    Path alias = Files.createLink(root.resolve("alias"), source);
+    assertThrows(IOException.class, () -> FileOperations.moveFile(source, alias, true));
+    assertTrue(Files.isSameFile(source, alias));
+    Path target = Files.writeString(root.resolve("target"), "old");
+    FileOperations.moveFile(source, target, true);
+    assertEquals("new", Files.readString(target));
+    assertFalse(Files.exists(source));
+  }
+
   /** cross 控制真实卷模式，验证空/大文件、权限/mtime、目录和不跟随的链接。 */
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
@@ -50,11 +64,16 @@ class MoveFileTest {
         Files.setPosixFilePermissions(source, PosixFilePermissions.fromString("rw-r-----"));
         FileTime stamp = FileTime.from(java.time.Instant.ofEpochSecond(1600000000L, 123456789));
         Files.setLastModifiedTime(source, stamp);
+        // JDK 11 写入时可能截到微秒。先核对源文件，再逐位比较移动前后的实际时间戳。
+        FileTime stored = Files.getLastModifiedTime(source);
+        assertTrue(
+            stamp.equals(stored)
+                || stamp.toInstant().truncatedTo(ChronoUnit.MICROS).equals(stored.toInstant()));
         probeCross(source, target, cross);
         FileOperations.moveFile(source, target);
         assertArrayEquals(data, Files.readAllBytes(target));
         assertFalse(Files.exists(source));
-        assertEquals(stamp, Files.getLastModifiedTime(target));
+        assertEquals(stored, Files.getLastModifiedTime(target));
         assertEquals(
             PosixFilePermissions.fromString("rw-r-----"), Files.getPosixFilePermissions(target));
         Files.delete(target);
@@ -64,7 +83,9 @@ class MoveFileTest {
       Files.writeString(source.resolve("data"), "tree");
       Files.createLink(source.resolve("alias"), source.resolve("data"));
       Files.createSymbolicLink(source.resolve("link"), Path.of("missing"));
+      FileTime linkTime = Files.getLastModifiedTime(source.resolve("link"), LinkOption.NOFOLLOW_LINKS);
       FileOperations.moveFile(source, target);
+      assertEquals(linkTime, Files.getLastModifiedTime(target.resolve("link"), LinkOption.NOFOLLOW_LINKS));
       assertTrue(Files.isDirectory(target.resolve("empty")));
       assertEquals("tree", Files.readString(target.resolve("data")));
       assertEquals(Path.of("missing"), Files.readSymbolicLink(target.resolve("link")));

@@ -1,6 +1,16 @@
 name: Python
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run the complete compatibility matrix"
+        type: boolean
+        default: true
+      verbose_logs:
+        description: "Enable verbose test output"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       full_matrix:
@@ -27,7 +37,7 @@ env:
 jobs:
   linux:
     name: Linux / Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ (matrix.python == '3.8' || matrix.python == '3.9') && 'ubuntu-22.04' || 'ubuntu-latest' }}
     services:
       postgres:
         image: postgres:15

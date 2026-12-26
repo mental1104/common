@@ -1,6 +1,16 @@
 name: Rust
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run the complete compatibility matrix"
+        type: boolean
+        default: true
+      verbose_logs:
+        description: "Enable verbose test output"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       full_matrix:
@@ -24,6 +34,8 @@ jobs:
       matrix: ${{ fromJson(inputs.full_matrix && '{"include":[{"toolchain":"stable"},{"toolchain":"1.85.0","msrv":true}]}' || '{"include":[{"toolchain":"stable"}]}') }}
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/devops
+      # 避免项目内的 stable 覆盖矩阵版本，确保构建与覆盖率工具使用同一套 LLVM。
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     defaults:
       run:
         shell: bash
@@ -221,6 +233,7 @@ jobs:
     runs-on: windows-latest
     env:
       PYTHON: python
+      PYTHONUTF8: "1"
       PYTHONPATH: ${{ github.workspace }};${{ github.workspace }}/devops
     defaults:
       run:
@@ -237,6 +250,17 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup component add rustfmt clippy
+      - name: Resolve LLVM tools for the selected Rust compiler
+        run: |
+          rustup component add llvm-tools-preview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $triple = (rustc -vV | Select-String "^host: ").Line.Split(" ")[1]
+          $tools = Join-Path (rustc --print sysroot) "lib/rustlib/$triple/bin"
+          foreach ($tool in "llvm-cov", "llvm-profdata") {
+            $exe = (Resolve-Path "$tools/$tool.exe").Path
+            $key = $tool.ToUpperInvariant().Replace("-", "_")
+            "$key=$exe" >> $env:GITHUB_ENV
+          }
       - name: Setup Rust
         run: python -m devtool.cli setup-rust
       - name: Build Rust

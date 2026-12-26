@@ -1,6 +1,16 @@
 name: cpp
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run the complete compatibility matrix"
+        type: boolean
+        default: true
+      verbose_logs:
+        description: "Enable verbose test output"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       full_matrix:
@@ -16,12 +26,14 @@ env:
   # 该独立子项目未参与 common 的构建和测试，公共 runner 只检出构建依赖。
   SKIP_SUBMODULES: cpp/lib/DataStructure
   PYTHONPATH: "${{ github.workspace }}:${{ github.workspace }}/devops"
+  # cJSON 配置、编译、安装和消费端验证共用同一前缀。
+  PREFIX: ${{ github.workspace }}/artifacts/cpp
   CTEST_NO_TESTS_ACTION: error
   CTEST_V: "${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '-V' }}"
 
 jobs:
   linux:
-    name: Linux / ${{ matrix.arch || 'x86_64' }} / ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }} / C++${{ matrix.cxx_std }}
+    name: Linux / ${{ matrix.arch }} / ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }} / C++${{ matrix.cxx_std }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     services:
       redis:
@@ -33,7 +45,7 @@ jobs:
           --health-interval=5s --health-timeout=3s --health-retries=5
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(inputs.full_matrix && '{"compiler":["gcc","clang"],"cxx_std":["17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"compiler":["gcc"],"cxx_std":["23"]}') }}
+      matrix: ${{ fromJson(inputs.full_matrix && '{"arch":["x86_64"],"compiler":["gcc","clang"],"cxx_std":["17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"arch":["x86_64"],"compiler":["gcc"],"cxx_std":["23"]}') }}
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       GCOV: gcov
@@ -82,7 +94,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang python3-venv clang-tidy gcovr lcov \
+          sudo apt-get install -y build-essential cmake ninja-build clang python3-venv gcovr lcov \
             libmpfr-dev libgmp-dev
 
       - name: Install llvm tools for clang
@@ -161,26 +173,27 @@ jobs:
           compiler: ${{ env.COMPILER_LABEL }}
           compiler-key: ${{ env.COMPILER_KEY }}
           cxx-std: ${{ matrix.cxx_std }}
-          artifact-name: cpp-cov-linux-${{ matrix.arch || 'x86_64' }}-${{ env.COMPILER_KEY }}-cxx${{ matrix.cxx_std }}
+          artifact-name: cpp-cov-linux-${{ matrix.arch }}-${{ env.COMPILER_KEY }}-cxx${{ matrix.cxx_std }}
 
       - name: Vet C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
-        run: ./dev vet-cpp
+        run: |
+          "$RUNNER_TEMP/format-env/bin/python" -m pip install --only-binary=:all: --require-hashes -r tools/ci/clang-tidy-requirements.txt
+          export PATH="$RUNNER_TEMP/format-env/bin:$PATH"
+          clang-tidy --version
+          ./dev vet-cpp
 
       - name: Guard C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
         run: ./dev guard-cpp
 
       - name: install-cpp and verify-install-cpp
-        env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
         run: |
           ./dev install-cpp
           ./dev verify-install cpp
 
       - name: uninstall-cpp and verify-uninstall-cpp
         env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
           VERIFY_REQUIRE_INSTALL: "1"
         run: |
           ./dev uninstall-cpp
@@ -303,15 +316,12 @@ jobs:
           artifact-name: cpp-cov-macos-${{ env.COMPILER_KEY }}-cxx${{ matrix.cxx_std }}
 
       - name: install-cpp and verify-install-cpp
-        env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
         run: |
           ./dev install-cpp
           ./dev verify-install cpp
 
       - name: uninstall-cpp and verify-uninstall-cpp
         env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
           VERIFY_REQUIRE_INSTALL: "1"
         run: |
           ./dev uninstall-cpp
@@ -398,7 +408,6 @@ jobs:
 
       - name: install-cpp and verify-install-cpp
         env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
           CMAKE_INSTALL_CONFIG_NAME: Debug
         run: |
           python -m devtool.cli install-cpp
@@ -407,7 +416,6 @@ jobs:
 
       - name: uninstall-cpp and verify-uninstall-cpp
         env:
-          PREFIX: ${{ github.workspace }}/artifacts/cpp
           CMAKE_INSTALL_CONFIG_NAME: Debug
           VERIFY_REQUIRE_INSTALL: "1"
         run: |

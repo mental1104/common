@@ -56,7 +56,7 @@ target_link_libraries(test_cache_exception_consumer PRIVATE mental1104)
 set_target_properties(test_cache_exception_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 add_test(NAME test_cache_exception_consumer COMMAND test_cache_exception_consumer)
-set_tests_properties(test_cache_exception_consumer PROPERTIES LABELS unit)
+set_tests_properties(test_cache_exception_consumer PROPERTIES LABELS unit TIMEOUT 90)
 
 # 析构重入回归使用独立看门线程，CTest 再提供进程级超时兜底。
 add_executable(test_cache_reentrant_consumer "${TEST_DIR}/core/cache/cache_reentrant_consumer.cc")
@@ -257,6 +257,10 @@ function(add_optional_test SRC)
 
   add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
   set_tests_properties(${TEST_NAME} PROPERTIES LABELS "unit")
+  if(WIN32 AND TEST_NAME STREQUAL "test_stacktrace")
+    # 让测试进程安装的异常过滤器先处理访问冲突，避免 GoogleTest 抢先捕获 SEH。
+    set_tests_properties(test_stacktrace PROPERTIES ENVIRONMENT "GTEST_CATCH_EXCEPTIONS=0")
+  endif()
   message(STATUS "Added test ${TEST_NAME}")
 endfunction()
 

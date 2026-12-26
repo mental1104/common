@@ -81,7 +81,11 @@ static void st_crash_with_formatter() {
 TEST(StacktraceTest, CustomFormatterDeathTest) {
 #if defined(_WIN32)
     ::testing::FLAGS_gtest_death_test_style = "threadsafe";
-#endif
+    // 当前格式器只输出首尾两行，Windows 的简单正则不支持分组和交替。
+    EXPECT_DEATH(st_crash_with_formatter(),
+        "STACKTRACE_TEST_HEADER\\r?\\nSTACKTRACE_TEST_FOOTER");
+#else
     EXPECT_DEATH(st_crash_with_formatter(),
         "STACKTRACE_TEST_HEADER(.|\\n)*STACKTRACE_TEST_FOOTER");
+#endif
 }

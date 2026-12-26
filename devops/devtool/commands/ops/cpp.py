@@ -364,7 +364,12 @@ def build_submodules(
         hiredis_build / "install" if build_root is not None else _hiredis_install_dir()
     )
     extra_cmake_args = {
-        "cpp/lib/cJSON": ["-DENABLE_CUSTOM_COMPILER_FLAGS=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"],
+        # cJSON 在配置时展开安装绝对路径，事后传 --prefix 无法改变目标。
+        "cpp/lib/cJSON": [
+            "-DENABLE_CUSTOM_COMPILER_FLAGS=OFF",
+            "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+            *([f"-DCMAKE_INSTALL_PREFIX={env['PREFIX']}"] if env.get("PREFIX") else []),
+        ],
         "cpp/lib/hiredis": [
             "-DDISABLE_TESTS=ON",
             f"-DCMAKE_INSTALL_PREFIX={hiredis_install}",

@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <vector>
+#include <variant>
 
 #include "mental1104/foundation/std/callable_traits.h"
 
@@ -127,11 +127,60 @@ void validate_callable(const std::function<R(A...)>& function) {
 }
 
 /// 每次操作局部持有移出的 Value；必须先于锁声明，异常展开时也在解锁后释放。
-/// 单条淘汰/删除不分配；clear 先 reserve，失败时保留原缓存和统计。
+/// 单条淘汰/删除不分配；clear 先分配完整的暂存区，失败时保留原缓存和统计。
 template <typename V>
 struct RetiredValues {
     std::shared_ptr<const V> single;
-    std::vector<std::shared_ptr<const V>> cleared;
+    // MSVC 调试版 vector 默认构造会在 noexcept 内分配迭代器代理。
+    // 仅清空时按已知大小分配数组，分配异常可由调用者正常捕获。
+    std::unique_ptr<std::shared_ptr<const V>[]> cleared;
+    void prepare_clear(std::size_t size) {
+        if (size) cleared.reset(new std::shared_ptr<const V>[size]);
+    }
+};
+
+/// MSVC 按迭代器删除时也可能重新计算哈希。先计算再入表，确保回滚、淘汰
+/// 和删除不在修改链表后调用可能抛出异常的用户哈希。查询借用键，表内持有副本。
+template <typename K, typename T, typename H, typename E>
+class CacheIndex {
+    struct Key {
+        std::size_t hash;
+        std::variant<K, const K*> data;
+        const K& get() const {
+            return data.index() == 0 ? std::get<0>(data) : *std::get<1>(data);
+        }
+    };
+    struct Hash {
+        std::size_t operator()(const Key& key) const noexcept {
+            return key.hash;
+        }
+    };
+    struct Equal {
+        E equal;
+        bool operator()(const Key& a, const Key& b) const {
+            return equal(a.get(), b.get());
+        }
+    };
+    H hash;
+    std::unordered_map<Key, T, Hash, Equal> entries;
+
+public:
+    typedef typename decltype(entries)::iterator iterator;
+    CacheIndex(H h, E e)
+        : hash(std::move(h)), entries(0, Hash{}, Equal{std::move(e)}) {}
+    std::size_t size() const { return entries.size(); }
+    iterator begin() { return entries.begin(); }
+    iterator end() { return entries.end(); }
+    iterator find(const K& key) {
+        return entries.find(
+            Key{static_cast<std::size_t>(hash(key)), std::addressof(key)});
+    }
+    std::pair<iterator, bool> emplace(const K& key, T value) {
+        return entries.emplace(
+            Key{static_cast<std::size_t>(hash(key)), key}, std::move(value));
+    }
+    void erase(iterator it) { entries.erase(it); }
+    void clear() { entries.clear(); }
 };
 
 // 侵入式条目链避免命中时复制 Key。桶按频率递增，桶内从新到旧；
@@ -154,7 +203,7 @@ class OrderedPolicy {
         Node(const K& k, std::shared_ptr<const V> v)
             : key(k), value(std::move(v)), prev(NULL), next(NULL) {}
     };
-    typedef std::unordered_map<K, std::unique_ptr<Node>, H, E> Index;
+    typedef CacheIndex<K, std::unique_ptr<Node>, H, E> Index;
     Index index;
     std::list<Bucket> buckets;
 
@@ -195,7 +244,7 @@ class OrderedPolicy {
 
 public:
     typedef RetiredValues<V> Retired;
-    OrderedPolicy(H h, E e) : index(0, std::move(h), std::move(e)) {}
+    OrderedPolicy(H h, E e) : index(std::move(h), std::move(e)) {}
     OrderedPolicy(const OrderedPolicy&) = delete;
     OrderedPolicy& operator=(const OrderedPolicy&) = delete;
     std::size_t size() const { return index.size(); }
@@ -259,9 +308,10 @@ public:
         return true;
     }
     void clear(Retired& retired) {
-        retired.cleared.reserve(index.size());
+        retired.prepare_clear(index.size());
+        std::size_t next = 0;
         for (auto& entry : index)
-            retired.cleared.push_back(std::move(entry.second->value));
+            retired.cleared[next++] = std::move(entry.second->value);
         index.clear();
         buckets.clear();
     }
@@ -269,11 +319,11 @@ public:
 
 template <typename K, typename V, typename H, typename E>
 class UnlimitedPolicy {
-    std::unordered_map<K, std::shared_ptr<const V>, H, E> index;
+    CacheIndex<K, std::shared_ptr<const V>, H, E> index;
 
 public:
     typedef RetiredValues<V> Retired;
-    UnlimitedPolicy(H h, E e) : index(0, std::move(h), std::move(e)) {}
+    UnlimitedPolicy(H h, E e) : index(std::move(h), std::move(e)) {}
     std::size_t size() const { return index.size(); }
     std::size_t bucket_count() const { return 0; }
     std::shared_ptr<const V> find(const K& key) {
@@ -292,9 +342,10 @@ public:
         return true;
     }
     void clear(Retired& retired) {
-        retired.cleared.reserve(index.size());
+        retired.prepare_clear(index.size());
+        std::size_t next = 0;
         for (auto& entry : index)
-            retired.cleared.push_back(std::move(entry.second));
+            retired.cleared[next++] = std::move(entry.second);
         index.clear();
     }
 };
