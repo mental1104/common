@@ -24,7 +24,7 @@ if(M1104_AUTO_SETUP)
     if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR NOT EXISTS "/etc/debian_version")
       message(FATAL_ERROR "M1104_INSTALL_SYSTEM_DEPS requires Debian/Ubuntu apt; provide native development packages on this host")
     endif()
-    include("${CMAKE_CURRENT_LIST_DIR}/mq_apt_dependencies.cmake")
+    include("${PROJECT_SOURCE_DIR}/cmake/modules/mq_apt_dependencies.cmake")
     # CMake 与编译器本身属于启动条件；以下包由配置阶段补齐。
     set(_m1104_packages git python3 pkg-config libboost-dev)
     if(NOT DEFINED M1104_ENABLE_HIGH_PRECISION OR M1104_ENABLE_HIGH_PRECISION)

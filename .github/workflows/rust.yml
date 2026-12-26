@@ -34,14 +34,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Install Rust toolchain
         run: |
           rustup toolchain install ${{ matrix.toolchain }} --profile minimal
@@ -49,6 +41,11 @@ jobs:
       - name: Add rustfmt/clippy
         if: ${{ matrix.toolchain == 'stable' }}
         run: rustup component add rustfmt clippy
+      - name: Verify standalone core
+        run: |
+          cd rust/mental1104
+          cargo build --locked
+          test "$(cargo tree --locked -e normal,build --depth 1 | wc -l)" -eq 1
       - name: Setup Rust
         run: ./dev setup-rust
       - name: Format Rust
@@ -145,14 +142,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
@@ -243,8 +232,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: python -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal

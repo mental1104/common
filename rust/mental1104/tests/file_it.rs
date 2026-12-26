@@ -1,3 +1,5 @@
+#![cfg(feature = "platform-file")]
+
 //! 检查文件能力经公开 prelude 可被独立集成测试使用。
 use mental1104::prelude::move_file;
 

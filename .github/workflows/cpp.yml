@@ -30,7 +30,7 @@ jobs:
           --health-interval=5s --health-timeout=3s --health-retries=5
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(inputs.full_matrix && '{"compiler":["gcc","clang"],"cxx_std":["11","14","17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"compiler":["gcc"],"cxx_std":["23"]}') }}
+      matrix: ${{ fromJson(inputs.full_matrix && '{"compiler":["gcc","clang"],"cxx_std":["17","20","23"],"include":[{"compiler":"gcc","cxx_std":"23","arch":"arm64"}]}' || '{"compiler":["gcc"],"cxx_std":["23"]}') }}
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       GCOV: gcov
@@ -55,6 +55,14 @@ jobs:
           submodules: false
           fetch-depth: 0
 
+      - name: Verify standalone core
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/core" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/installed"
+          cmake --build "$RUNNER_TEMP/core"
+          ctest --test-dir "$RUNNER_TEMP/core" -L unit --output-on-failure
+          cmake --install "$RUNNER_TEMP/core"
+          "$CXX" -std=c++"$CXX_STD" -pthread -I"$RUNNER_TEMP/installed/include" cpp/test/unit/linkage/core_consumer.cc "$RUNNER_TEMP/installed/lib/libmental1104_core.a" -o "$RUNNER_TEMP/use-core"
+          "$RUNNER_TEMP/use-core"
       - name: Init submodules (sparse Boost)
         run: |
           python3 -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"
@@ -185,7 +193,7 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [clang, gcc]
-        cxx_std: ["11", "14", "17", "20", "23"]
+        cxx_std: ["17", "20", "23"]
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       CC: ${{ matrix.compiler == 'clang' && 'clang' || 'gcc' }}
@@ -300,7 +308,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cxx_std: ["11", "14", "17", "20", "23"]
+        cxx_std: ["17", "20", "23"]
     env:
       PYTHON: python
       PYTHONPATH: ${{ github.workspace }};${{ github.workspace }}/devops

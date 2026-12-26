@@ -1,5 +1,9 @@
 # Rust 工具库
 
+## 核心与扩展
+
+默认构建只依赖标准库。集合、错误和宏可直接使用。文件移动需在原 Cargo 依赖中添加 `features = ["platform-file"]`，加密和快速哈希分别启用 `encryption` 与 `fast-hash`。用 `cargo test --all-features` 验证全部扩展。
+
 ## 文件与路径移动
 
 | 类别 | 名称 | 类型 | 定义 / 使用 | 用途 |

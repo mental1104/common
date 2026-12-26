@@ -39,6 +39,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ matrix.dotnet }}
+      - name: Verify standalone core
+        run: |
+          dotnet build dotnet/src/Mental1104/Mental1104.csproj
       - name: Setup .NET
         run: ./dev setup-dotnet
       - name: Build .NET

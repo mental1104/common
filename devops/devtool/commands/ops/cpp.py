@@ -716,6 +716,7 @@ def configure(env: Mapping[str, str]) -> None:
             "-B",
             str(CPP_BUILD_DIR),
             f'-DCMAKE_BUILD_TYPE={env["CPP_BUILD_TYPE"]}',
+            "-DM1104_BUILD_EXTENSIONS=ON",
             "-DPYBIND11_FINDPYTHON=ON",
             *extra,
         ],

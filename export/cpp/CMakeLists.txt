@@ -11,13 +11,11 @@ option(M1104_ENABLE_JSON_NLOHMANN "Enable the nlohmann JSON parser backend" ON)
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(THIRDROOT "${REPO_ROOT}/cpp/lib")
 
-file(GLOB_RECURSE EXPORT_JSON_CORE_SRCS CONFIGURE_DEPENDS
-    "${REPO_ROOT}/cpp/src/json/*.cpp")
+include("${REPO_ROOT}/cpp/cmake/modules/json_sources.cmake")
 set(EXPORT_JSON_SRCS
     src/json.cpp
     src/json_capi.cpp
-    # 递归复用公共核心及 detail 后端，避免遗漏私有实现的链接定义。
-    ${EXPORT_JSON_CORE_SRCS}
+    ${M1104_JSON_SOURCES}
 )
 
 # 独立导出工程生成自己的能力配置，不读取开发机安装的另一份库配置。
@@ -47,7 +45,7 @@ if(EXISTS "${_cjson_src}")
 endif()
 
 add_library(export_json SHARED ${EXPORT_JSON_SRCS})
-configure_file("${REPO_ROOT}/cpp/cmake/build_config.h.in"
+configure_file("${REPO_ROOT}/cpp/cmake/templates/build_config.h.in"
     "${CMAKE_CURRENT_BINARY_DIR}/include/mental1104/build_config.h" @ONLY)
 target_include_directories(export_json BEFORE PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}/include")

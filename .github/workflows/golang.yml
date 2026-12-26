@@ -38,19 +38,15 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
           check-latest: true
+      - name: Verify standalone core
+        run: |
+          cd golang
+          GOWORK=off GOPROXY=off GOMODCACHE="$RUNNER_TEMP/empty-modules" go test ./mental1104 ./mental1104/retry
       - name: Setup Go deps
         run: ./dev setup-go
       - name: Format Go
@@ -144,14 +140,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: |
-          python3 - <<'PY'
-          import sys
-          from devtool.commands.common import base_env
-          from devtool.commands.ops import cpp as cpp_ops
-          sys.exit(cpp_ops.git_submodules(base_env()) or 0)
-          PY
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -238,8 +226,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-      - name: Init submodules (sparse Boost)
-        run: python -c "import sys;from devtool.commands.common import base_env;from devtool.commands.ops import cpp as cpp_ops;sys.exit(cpp_ops.git_submodules(base_env()) or 0)"
       - name: Set up Go
         uses: actions/setup-go@v5
         with:

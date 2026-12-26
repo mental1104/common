@@ -17,16 +17,10 @@
 namespace mental1104 {
 namespace web {
 namespace {
-/// 将 ASCII 字母转为小写，不依赖进程 locale。
-/// @param value 一个字段名称字节。
-/// @return 小写字节，其他字节保持原样。
 char ascii_lower(char value) {
     return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A'))
                                         : value;
 }
-/// 解析十进制无符号字节位置，拒绝符号、空白及溢出。
-/// @param text 待解析的只读字节序列。
-/// @return 完整解析成功时返回数值，否则为空。
 std::optional<std::size_t> byte_position(const std::string &text) {
     std::size_t result = 0;
     const auto parsed =
@@ -38,10 +32,6 @@ std::optional<std::size_t> byte_position(const std::string &text) {
 }
 }  // namespace
 
-/// 解析单段 Range；调用者只在 units=bytes 且单段时调用。
-/// @param text 不含 bytes= 的范围说明。
-/// @param size 当前文件字节长度。
-/// @return 可满足的范围；格式错误或不可满足时为空。
 std::optional<detail::ByteRange> detail::parse_range(
     const std::string &text, std::size_t size) {
     const auto dash = text.find('-');
@@ -65,17 +55,11 @@ std::optional<detail::ByteRange> detail::parse_range(
     return ByteRange{*first, end - *first + 1};
 }
 
-/// 判断状态是否属于公共接口接受的最终响应范围，不接受 1xx 临时响应。
-/// @param status 应用提供的状态，可能由整数强制转换得到。
-/// @return 数值位于 200..599 时返回 true；不要求枚举列出该范围内的每个状态。
 bool detail::is_valid_response_status(Status status) noexcept {
     const auto code = static_cast<unsigned>(status);
     return code >= 200 && code <= 599;
 }
 
-/// 检查下载文件名能否安全用于 HTTP 响应头。
-/// @param name 只读下载名称；空字符串表示内联展示。
-/// @return 不含 CR、LF 或 NUL 时返回 true，避免响应拆分或 C 字符串截断。
 bool detail::is_valid_download_name(const std::string &name) noexcept {
     return std::all_of(name.begin(), name.end(), [](char value) {
         switch (value) {
@@ -89,10 +73,6 @@ bool detail::is_valid_download_name(const std::string &name) noexcept {
     });
 }
 
-/// 选出当前实现支持的单段字节范围请求，尚不检查范围能否满足。
-/// @param request 只读请求快照；If-Range 验证器匹配尚未实现。
-/// @param status 应用响应状态，仅 200 的 GET 响应参与范围处理。
-/// @return 去掉 bytes= 的范围文本；缺失、不支持或条件请求均退回完整实体。
 std::optional<std::string> detail::single_range_request(
     const Request &request, Status status) {
     if (status != Status::Ok || request.method != Method::Get ||
@@ -107,9 +87,6 @@ std::optional<std::string> detail::single_range_request(
     return range->substr(6);
 }
 
-/// 统一校验下载文件名和文件大小，供任意后端构造文件响应。
-/// @param file 只读文件描述，非法下载名称抛 invalid_argument。
-/// @return 可表示的文件字节数；查询失败或大小超限时为空。
 std::optional<std::size_t> detail::response_file_size(const FileBody &file) {
     if (!is_valid_download_name(file.download_name)) {
         throw std::invalid_argument("invalid download name");
@@ -122,10 +99,6 @@ std::optional<std::size_t> detail::response_file_size(const FileBody &file) {
     return static_cast<std::size_t>(size);
 }
 
-/// 校验响应头名称、值与唯一性，并拒绝由后端管理的消息定界字段。
-/// @param headers 应用提供的只读字段。
-/// @return 规范化后的独立字段；非法或重复名称抛
-/// invalid_argument，由后端边界捕获。
 std::vector<Header> detail::response_headers(
     const std::vector<Header> &headers) {
     std::vector<Header> result;
@@ -160,9 +133,6 @@ std::vector<Header> detail::response_headers(
     return result;
 }
 
-/// 按 ASCII 大小写无关规则查找第一个头字段，并复制其值。
-/// @param name 只读字段名称，不保存借用。
-/// @return 匹配值的独立副本；没有匹配字段时为空。
 std::optional<std::string> Request::header(const std::string &name) const {
     const auto found = std::find_if(this->headers.begin(), this->headers.end(),
         [&name](const Header &field) {
@@ -178,7 +148,6 @@ std::optional<std::string> Request::header(const std::string &name) const {
     return found->value;
 }
 
-/// 提供公共会话接口的虚析构入口；具体连接的释放由派生实现负责。
 WebSocketSession::~WebSocketSession() = default;
 
 /// 独占公共配置、生命周期状态与服务管理线程，不包含任何 Web SDK 类型。
@@ -191,18 +160,12 @@ public:
     struct RouteKey {
         Method method;
         std::string path;
-        /// 比较方法与路径，大小写规则与原有字面路由一致。
-        /// @param other 只读候选键。
-        /// @return 方法和路径均相同时为 true。
         bool operator==(const RouteKey &other) const noexcept {
             return this->method == other.method && this->path == other.path;
         }
     };
     /// 将方法与路径组合为哈希值，冲突仍由 RouteKey 的完整相等比较裁决。
     struct RouteKeyHash {
-        /// 计算键的哈希，不分配额外路径字符串。
-        /// @param key 只读路由键。
-        /// @return 用于哈希桶定位的数值。
         std::size_t operator()(const RouteKey &key) const noexcept {
             return std::hash<std::string>{}(key.path) ^
                    (std::hash<unsigned>{}(static_cast<unsigned>(key.method))
@@ -216,8 +179,6 @@ public:
     };
     /// 公共生命周期；Starting 阶段收到停止请求时取消启动并统一清理。
     enum class State { Configuring, Starting, Running, Stopping, Stopped };
-    /// 保存配置副本，随后由 Server 构造函数完成公共校验。
-    /// @param options 只读配置，不保存调用方借用。
     explicit Impl(const ServerOptions &options)
         : configuration{options, {}, {}} {}
     /// 拥有选项及路由，离开 Configuring 后不再修改。
@@ -239,9 +200,6 @@ public:
     std::exception_ptr failure;
 };
 
-/// 在任何后端副作用发生前，复制配置并检查框架无关的参数约束。
-/// @param options 只读启动选项；复制后不再依赖调用方对象的生命周期。
-/// 配置非法时抛 invalid_argument；文件系统检查失败也可能传播 filesystem_error。
 Server::Server(const ServerOptions &options)
     : impl_(std::make_unique<Impl>(options)) {
     if (options.io_threads == 0 || options.max_body_bytes == 0 ||
@@ -260,15 +218,8 @@ Server::Server(const ServerOptions &options)
     }
 }
 
-/// 释放已编译公共状态，不在基类析构期间调用后端虚函数。
-/// 派生类须先执行 shutdown；若遗漏回收仍可 join 的线程，std::thread
-/// 析构将终止进程。
 Server::~Server() = default;
 
-/// 统一 HTTP 与 WebSocket 的字面路径格式校验，例如 /、/files 均为有效路径。
-/// @param path 只读注册路径，不保存借用、不修改输入；查询参数应由请求另行承载。
-/// @return 非空、以 / 开头且每个字符均合法时为 true。
-/// 本方法不检查路由重复、回调、服务状态、文件存在性或业务访问权限。
 bool Server::is_valid_route_path(const std::string &path) noexcept {
     // 先排除空路径，保证后续 front() 不访问空字符串。
     if (path.empty()) return false;
@@ -293,17 +244,10 @@ bool Server::is_valid_route_path(const std::string &path) noexcept {
     });
 }
 
-/// 在持有配置锁时查询是否仍允许注册或启动，本方法不自行加锁。
-/// @return 处于 Configuring 时为 true，其余状态返回 false，供调用方短路退出。
 bool Server::is_configuring() const noexcept {
     return this->impl_->state == Impl::State::Configuring;
 }
 
-/// 校验并保存 HTTP 路由，将检查重复与插入放在同一临界区，避免并发注册穿透检查。
-/// @param method 支持的 HTTP 方法；Get 包含 HEAD，独立 Head 注册返回 false。
-/// @param path 复制字面路径，不允许查询、片段、换行或 NUL。
-/// @param handler 复制非空处理函数，持有到公共配置销毁。
-/// @return 成功为 true；包括复制失败在内的内部异常全部转换为 false。
 bool Server::add_route(Method method, const std::string &path,
     const HttpHandler &handler) noexcept try {
     std::lock_guard<std::mutex> lock(this->impl_->mutex);
@@ -341,10 +285,6 @@ bool Server::add_route(Method method, const std::string &path,
     return false;
 }
 
-/// 在配置阶段保存 WebSocket 路由；其路径唯一性独立于普通 HTTP 路由表。
-/// @param path 复制握手字面路径，采用与 HTTP 路由一致的路径约束。
-/// @param handler 复制回调集合；message 必须非空，其他回调可省略。
-/// @return 成功为 true，非法、重复、配置冻结或内部异常为 false。
 bool Server::add_websocket(
     const std::string &path, const WebSocketHandler &handler) noexcept try {
     std::lock_guard<std::mutex> lock(this->impl_->mutex);
@@ -367,9 +307,6 @@ bool Server::add_websocket(
     return false;
 }
 
-/// 冻结配置并创建服务管理线程，调用线程随后阻塞等待一次启动结果。
-/// @param endpoint 成功时写入实际监听地址，失败保持原值。
-/// @return 成功为 true；重复启动、取消、线程创建或后端异常均返回 false。
 bool Server::start(Endpoint &endpoint) noexcept try {
     std::future<Endpoint> ready;
     {
@@ -397,9 +334,6 @@ bool Server::start(Endpoint &endpoint) noexcept try {
     return false;
 }
 
-/// 提交启动结果：取消与成功在同一临界区裁决，避免遗漏并发停止请求。
-/// @param endpoint 后端按值交付的实际监听地址，转移给启动结果。
-/// 启动期间已收到停止请求时抛 runtime_error，由 run 统一清理后报告。
 void Server::complete_startup(Endpoint endpoint) {
     std::lock_guard<std::mutex> lock(this->impl_->mutex);
     if (this->impl_->stop_requested) {
@@ -413,8 +347,6 @@ void Server::complete_startup(Endpoint endpoint) {
     this->impl_->announced = true;
 }
 
-/// 服务管理线程的统一入口：运行后端，并将异常转存为调用线程可观察的结果。
-/// 固定执行配置、监听、就绪发布、事件循环和清理；运行异常不逃出线程入口。
 void Server::run() {
     std::exception_ptr failure;
     try {
@@ -434,8 +366,6 @@ void Server::run() {
     if (!this->impl_->announced) this->impl_->ready.set_exception(failure);
 }
 
-/// 记录停止意图，并在后端已经就绪时至多调用一次停止钩子；允许跨线程重复调用。
-/// 不等待退出；后端停止钩子必须遵守 noexcept 契约。
 bool Server::request_stop() noexcept try {
     if (!this->prepare_stop()) return true;
     // 状态迁移已经完成且锁已释放，允许后端同步回调或重入本方法。
@@ -445,8 +375,6 @@ bool Server::request_stop() noexcept try {
     return false;
 }
 
-/// 记录停止意图，并在锁内完成对应状态迁移；不调用后端。
-/// @return 仅首次将 Running 转为 Stopping 的调用返回 true，负责提交后端停止。
 bool Server::prepare_stop() {
     std::lock_guard<std::mutex> lock(this->impl_->mutex);
     this->impl_->stop_requested = true;
@@ -470,9 +398,6 @@ bool Server::prepare_stop() {
     return false;
 }
 
-/// 由调用方管理线程等待服务管理线程退出；本方法本身不请求停止。
-/// 只允许单个调用线程管理 thread；join 保证后端写入的 failure 对当前线程可见。
-/// @return 回收成功且后端正常退出为 true；非法等待上下文或内部异常为 false。
 bool Server::wait() noexcept try {
     if (this->impl_->thread.joinable()) {
         this->require_wait_allowed();
@@ -484,9 +409,6 @@ bool Server::wait() noexcept try {
     return false;
 }
 
-/// 在回收线程前检查调用上下文，拒绝会造成死锁的等待。
-/// 仅在线程可 join 时调用；服务管理线程自等待或 SDK I/O 线程等待均抛
-/// logic_error。
 void Server::require_wait_allowed() const {
     // 自等待会直接死锁；阻塞 I/O 线程则可能使后端无法退出，导致间接死锁。
     if (this->impl_->thread.get_id() == std::this_thread::get_id() ||
@@ -495,8 +417,6 @@ void Server::require_wait_allowed() const {
     }
 }
 
-/// 供派生类析构执行“请求停止 → 等待退出”，须在派生类成员仍存活时调用。
-/// 已记录的运行异常在析构路径被吞掉；线程仍未回收则终止进程，避免继续销毁后端状态。
 void Server::shutdown() noexcept {
     this->request_stop();
     this->wait();

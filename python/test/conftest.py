@@ -2,7 +2,6 @@
 
 import pathlib
 import sys
-import types
 
 import pytest
 
@@ -15,26 +14,6 @@ pytest_plugins = ("pytest_mock",)
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-
-# Stub optional dependencies pulled in by the auto-generated mental1104 __init__
-if "pypdf" not in sys.modules:
-    stub = types.ModuleType("pypdf")
-
-    class _StubReader:
-        def __init__(self, *_args, **_kwargs):
-            self.pages = []
-
-    class _StubWriter:
-        def add_page(self, *_args, **_kwargs):
-            return None
-
-        def write(self, *_args, **_kwargs):
-            return None
-
-    stub.PdfReader = _StubReader
-    stub.PdfWriter = _StubWriter
-    sys.modules["pypdf"] = stub
-
 
 @pytest.fixture
 def write_mo_from_po_text():

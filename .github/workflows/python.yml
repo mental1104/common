@@ -221,6 +221,11 @@ jobs:
           restore-keys: |
             pip-${{ runner.os }}-
 
+      - name: Verify standalone core
+        run: |
+          python -m venv "$RUNNER_TEMP/core"
+          "$RUNNER_TEMP/core/bin/python" -m pip install ./python
+          "$RUNNER_TEMP/core/bin/python" -I -c 'from mental1104 import *; assert SingleFlightGroup().do("k", lambda: replace_space_with("a b")).value == "a|b"'
       - name: Setup Python
         id: setup_env
         run: ./dev setup-python

@@ -6,7 +6,7 @@
 #include <random>
 #include <string>
 
-#include "mental1104/concurrency/exponential_backoff.h"
+#include "mental1104/core/resilience/exponential_backoff.h"
 
 namespace mental1104 {
 namespace web {
@@ -183,7 +183,6 @@ public:
     }
 
 protected:
-    // 禁止经基类删除完整对象。
     ~HttpClient() = default;
     const HttpClientConfig& config() const { return this->config_; }
 
