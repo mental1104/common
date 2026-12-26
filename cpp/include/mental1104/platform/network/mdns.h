@@ -1,14 +1,16 @@
 #pragma once
 
-// 此接口要求 C++17；构建系统只在满足标准时编译其运行时，不抬高基础库的标准。
+#if (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L) || __cplusplus >= 201703L
+#include <optional>
+#endif
 
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 
-namespace mental1104::network {
+namespace mental1104 {
+namespace network {
 
 /// mDNS 服务发布和发现使用的服务描述。
 struct MdnsServiceInfo {
@@ -40,9 +42,14 @@ struct MdnsEndpoint {
     std::map<std::string, std::string> txt_records;
 };
 
-/// 跨平台 mDNS 服务管理接口。
-///
-/// 底层实现通过私有 backend 隔离平台差异，避免调用方依赖 Avahi 或 Bonjour。
+/// 查询结果为空表示没有可用端点。调用方与库需使用相同的标准配置。
+#if (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L) || __cplusplus >= 201703L
+using MdnsLookupResult = std::optional<MdnsEndpoint>;
+#else
+using MdnsLookupResult = std::unique_ptr<MdnsEndpoint>;
+#endif
+
+/// 尚未接入 Avahi 或 Bonjour。Publish 始终失败，FindByKey 返回空，Stop 可重复调用。
 class MdnsClient {
 public:
     MdnsClient();
@@ -56,7 +63,7 @@ public:
 
     bool Publish(const MdnsServiceInfo& service);
 
-    std::optional<MdnsEndpoint> FindByKey(
+    MdnsLookupResult FindByKey(
         const std::string& service_type,
         const std::string& identity_key);
 
@@ -67,4 +74,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace mental1104::network
+}  // namespace network
+}  // namespace mental1104
