@@ -17,6 +17,8 @@ on:
         default: true
 
 env:
+  # 该独立子项目未参与 common 的构建和测试，公共 runner 只检出构建依赖。
+  SKIP_SUBMODULES: cpp/lib/DataStructure
   PYTEST_ADDOPTS: ${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '-s -vv' }}
   PYTHONUNBUFFERED: ${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '1' }}
 
