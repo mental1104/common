@@ -3,11 +3,13 @@
 
 #if M1104_OS_WINDOWS
 
+#include <windows.h>
+
+// DbgHelp 的声明依赖上面引入的 Windows SDK 基础类型。
 #include <dbghelp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <windows.h>
 #ifdef exception_code
 #undef exception_code
 #endif
