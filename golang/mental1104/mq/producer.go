@@ -2,9 +2,7 @@ package mq
 
 import (
 	"context"
-	"errors"
 	"sync"
-	"sync/atomic"
 )
 
 // producerState 保存同步 Producer 与 AsyncProducer 共享的后端和生命周期状态。
@@ -14,7 +12,6 @@ type producerState struct {
 
 	mu           sync.Mutex
 	closed       bool
-	closing      bool
 	closeDone    chan struct{}
 	closeErr     error
 	syncActive   int
@@ -106,49 +103,30 @@ func waitFor(ctx context.Context, ch <-chan struct{}) error {
 	}
 }
 
-// close 执行 Producer 和 AsyncProducer 共享的幂等关闭流程。
-//
-// 关闭顺序固定为：拒绝新请求、等待同步发送、关闭 backend、等待所有已接受
-// 的异步请求完成。并发 Close 复用同一个 closeDone 和最终错误。
+// close 拒绝新发送并等待后端释放。ctx 只限制本次等待，返回取消或后端的最终错误。
 func (s *producerState) close(ctx context.Context) error {
 	s.mu.Lock()
-	if s.closing {
-		done := s.closeDone
-		s.mu.Unlock()
-		// 另一个调用方已经负责真正关闭；当前调用只等待同一结果。
-		if err := waitFor(ctx, done); err != nil {
-			return err
-		}
-		s.mu.Lock()
-		err := s.closeErr
-		s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		s.closeDone = make(chan struct{})
+		// 已登记的同步发送可能比调用者的等待期限长，释放工作独立于该期限。
+		go s.release(context.WithoutCancel(ctx))
+	}
+	done := s.closeDone
+	s.mu.Unlock()
+	if err := waitFor(ctx, done); err != nil {
 		return err
 	}
-	s.closing = true
-	s.closed = true
-	s.closeDone = make(chan struct{})
-	syncIdle := s.syncIdle
-	s.mu.Unlock()
+	return s.closeErr
+}
 
-	var closeErr error
-	if err := waitFor(ctx, syncIdle); err != nil {
-		closeErr = err
-	} else {
-		closeErr = NormalizeError(s.backend.Close(ctx), ErrorBackend, "close producer backend", "")
-	}
-
-	s.mu.Lock()
-	asyncIdle := s.asyncIdle
-	s.mu.Unlock()
-	if err := waitFor(ctx, asyncIdle); err != nil {
-		closeErr = errors.Join(closeErr, err)
-	}
-
-	s.mu.Lock()
-	s.closeErr = closeErr
+// release 使用保留上下文值的 ctx 关闭后端。关闭标志置位后两个空闲信号都不会再替换。
+func (s *producerState) release(ctx context.Context) {
+	<-s.syncIdle
+	s.closeErr = NormalizeError(s.backend.Close(ctx), ErrorBackend, "close producer backend", "")
+	<-s.asyncIdle
+	// 先发布唯一的后端结果，再唤醒所有 Close 调用方。
 	close(s.closeDone)
-	s.mu.Unlock()
-	return closeErr
 }
 
 // Producer 是同步发送抽象，并可通过 Async 获取共享连接的异步 facade。
@@ -230,11 +208,11 @@ func (p *AsyncProducer) SendAsync(ctx context.Context, message Message, callback
 	}
 
 	var once sync.Once
-	var callbackStarted atomic.Bool
 	// complete 同时承担 exactly-once 门禁和 pending 计数释放。
-	complete := func(result SendResult, deliver bool) {
+	complete := func(result SendResult, deliver bool) bool {
+		won := false
 		once.Do(func() {
-			callbackStarted.Store(true)
+			won = true
 			p.state.finishAsync()
 			if deliver && callback != nil {
 				func() {
@@ -243,6 +221,7 @@ func (p *AsyncProducer) SendAsync(ctx context.Context, message Message, callback
 				}()
 			}
 		})
+		return won
 	}
 
 	err := p.state.backend.SendAsync(ctx, CloneMessage(message), func(result SendResult) {
@@ -253,10 +232,9 @@ func (p *AsyncProducer) SendAsync(ctx context.Context, message Message, callback
 	})
 	if err != nil {
 		// 极少数 SDK 可能在调用 callback 后仍返回错误；此时以已交付结果为准。
-		if callbackStarted.Load() {
+		if !complete(SendResult{}, false) {
 			return nil
 		}
-		complete(SendResult{}, false)
 		return NormalizeError(err, ErrorBackend, "submit async message", "")
 	}
 	return nil

@@ -1,5 +1,4 @@
-// bridge_demo 使用公共 Bridge API 连接真实 Kafka 或 Pulsar，演示同步发送、
-// 异步 callback 和 Consumer handler。程序不直接操作任何 SDK Client。
+// bridge_demo 用公共 Bridge API 演示同步发送、异步回调与消费。Kafka SDK 仅用于准备测试主题。
 package main
 
 import (
@@ -15,6 +14,7 @@ import (
 	"github.com/mental1104/common/golang/mental1104/mq/factory"
 	kafkamq "github.com/mental1104/common/golang/mental1104/mq/kafka"
 	pulsarmq "github.com/mental1104/common/golang/mental1104/mq/pulsar"
+	kafkago "github.com/segmentio/kafka-go"
 )
 
 // demoConfig 保存一次真实后端演示所需的公共配置。
@@ -114,6 +114,16 @@ func buildDemoConfig() (demoConfig, error) {
 // runDemo 运行一次真实 Producer/Consumer 闭环。
 // ctx 控制所有网络操作；函数返回前会按 Consumer -> Producer 顺序关闭资源。
 func runDemo(ctx context.Context, config demoConfig) error {
+	// 测试集群自动创建新主题，先确认分区已就绪。业务消息只发送一次。
+	if backend, ok := config.producerConfig.Backend.(kafkamq.Config); ok {
+		name, err := commonmq.BuildKafkaTopic(config.topic)
+		if err != nil {
+			return err
+		}
+		if _, err := kafkago.DefaultDialer.LookupLeader(ctx, "tcp", backend.Brokers[0], name, 0); err != nil {
+			return fmt.Errorf("prepare Kafka topic %s: %w", name, err)
+		}
+	}
 	producer, err := factory.NewProducer(config.producerConfig)
 	if err != nil {
 		return fmt.Errorf("create producer: %w", err)

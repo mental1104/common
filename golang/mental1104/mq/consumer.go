@@ -21,7 +21,6 @@ type Consumer struct {
 	lastErr   error
 	closeDone chan struct{}
 	closeErr  error
-	closing   bool
 }
 
 // NewConsumer 使用 backend 创建 Consumer。
@@ -53,13 +52,14 @@ func (c *Consumer) Start(ctx context.Context, handler MessageHandler) error {
 	c.cancel = cancel
 	c.done = make(chan struct{})
 	c.lastErr = nil
-	go c.consumeLoop(runCtx, handler, c.done)
+	go c.consumeLoop(runCtx, ctx, handler, c.done)
 	return nil
 }
 
 // consumeLoop 持续接收消息、调用 handler 并执行确认决策。
+// ctx 随 Stop 取消以结束接收和通知 handler。已返回的确认决策仍受 Start 的 decisionCtx 约束。
 // done 只由本 goroutine 关闭；退出前会原子更新 running/cancel 状态供 Stop/Close 等待。
-func (c *Consumer) consumeLoop(ctx context.Context, handler MessageHandler, done chan struct{}) {
+func (c *Consumer) consumeLoop(ctx, decisionCtx context.Context, handler MessageHandler, done chan struct{}) {
 	defer func() {
 		c.mu.Lock()
 		c.running = false
@@ -68,7 +68,7 @@ func (c *Consumer) consumeLoop(ctx context.Context, handler MessageHandler, done
 		c.mu.Unlock()
 	}()
 
-	for {
+	for ctx.Err() == nil {
 		backendMessage, err := c.backend.Receive(ctx)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrCanceled) || errors.Is(err, ErrClosed) {
@@ -83,7 +83,7 @@ func (c *Consumer) consumeLoop(ctx context.Context, handler MessageHandler, done
 			return
 		}
 
-		message := attachReceipt(backendMessage.Message, backendMessage.ReceiptID)
+		message := c.attachReceipt(backendMessage.Message, backendMessage.ReceiptID)
 		action, handlerErr := invokeHandler(ctx, handler, message)
 		if handlerErr != nil {
 			// handler 失败统一 nack，避免把未处理成功的消息错误提交。
@@ -93,21 +93,21 @@ func (c *Consumer) consumeLoop(ctx context.Context, handler MessageHandler, done
 
 		switch action {
 		case ConsumeAcknowledge:
-			if err := c.Acknowledge(ctx, message); err != nil {
-				c.setLastError(err)
+			if err := c.backend.Acknowledge(decisionCtx, backendMessage.ReceiptID); err != nil {
+				c.setLastError(NormalizeError(err, ErrorBackend, "settle message", ""))
 				return
 			}
 		case ConsumeNegativeAcknowledge:
-			if err := c.NegativeAcknowledge(ctx, message); err != nil {
-				c.setLastError(err)
+			if err := c.backend.NegativeAcknowledge(decisionCtx, backendMessage.ReceiptID); err != nil {
+				c.setLastError(NormalizeError(err, ErrorBackend, "settle message", ""))
 				return
 			}
 		case ConsumeLeaveUnacknowledged:
 			// 调用方明确选择保留未确认状态，Bridge 不做隐式提交。
 		default:
 			c.setLastError(NewError(ErrorHandler, "handle message", "", "unknown consume action", nil))
-			if err := c.NegativeAcknowledge(ctx, message); err != nil {
-				c.setLastError(err)
+			if err := c.backend.NegativeAcknowledge(decisionCtx, backendMessage.ReceiptID); err != nil {
+				c.setLastError(NormalizeError(err, ErrorBackend, "settle message", ""))
 			}
 			return
 		}
@@ -186,13 +186,13 @@ func (c *Consumer) Receive(ctx context.Context) (Message, error) {
 	if err != nil {
 		return Message{}, NormalizeError(err, ErrorBackend, "receive message", "")
 	}
-	return attachReceipt(backendMessage.Message, backendMessage.ReceiptID), nil
+	return c.attachReceipt(backendMessage.Message, backendMessage.ReceiptID), nil
 }
 
 // Acknowledge 确认由当前 Consumer 接收的 message。
 // ctx 控制确认请求取消和超时；其他来源的 Message 返回 ErrInvalidMessage。
 func (c *Consumer) Acknowledge(ctx context.Context, message Message) error {
-	receiptID, err := receiptOf(message)
+	receiptID, err := c.receiptOf(message)
 	if err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func (c *Consumer) Acknowledge(ctx context.Context, message Message) error {
 // NegativeAcknowledge 否认由当前 Consumer 接收的 message。
 // 具体重投时机由后端决定，Kafka 与 Pulsar 的底层语义可能不同。
 func (c *Consumer) NegativeAcknowledge(ctx context.Context, message Message) error {
-	receiptID, err := receiptOf(message)
+	receiptID, err := c.receiptOf(message)
 	if err != nil {
 		return err
 	}
@@ -241,43 +241,31 @@ func (c *Consumer) Resubscribe(ctx context.Context) error {
 	return NormalizeError(c.backend.Resubscribe(ctx), ErrorBackend, "resubscribe consumer", "")
 }
 
-// Close 幂等停止消费循环、等待当前 handler，并关闭 backend。
-// 并发 Close 共享同一 closeDone 和最终错误；关闭完成后不允许再次 Start。
+// Close 停止消费循环并释放后端。ctx 限制本次等待，重复调用共享最终结果。
 func (c *Consumer) Close(ctx context.Context) error {
 	c.mu.Lock()
-	if c.closing {
-		done := c.closeDone
-		c.mu.Unlock()
-		if err := waitFor(ctx, done); err != nil {
-			return err
+	if !c.closed {
+		c.closed = true
+		c.closeDone = make(chan struct{})
+		if c.running {
+			c.cancel()
 		}
-		c.mu.Lock()
-		err := c.closeErr
-		c.mu.Unlock()
+		// 即使调用方提前返回，也要等本轮 handler 完成确认后再释放 SDK。
+		go c.release(context.WithoutCancel(ctx), c.done)
+	}
+	done := c.closeDone
+	c.mu.Unlock()
+	if err := waitFor(ctx, done); err != nil {
 		return err
 	}
-	c.closing = true
-	c.closed = true
-	c.closeDone = make(chan struct{})
-	cancel := c.cancel
-	done := c.done
-	running := c.running
-	c.mu.Unlock()
+	return c.closeErr
+}
 
-	var closeErr error
-	if running {
-		cancel()
-		closeErr = waitFor(ctx, done)
+// release 在本轮消费信号 done 到达后用 ctx 关闭后端。未启动过消费时 done 为空。
+func (c *Consumer) release(ctx context.Context, done <-chan struct{}) {
+	if done != nil {
+		<-done
 	}
-	c.mu.Lock()
-	lastErr := c.lastErr
-	c.mu.Unlock()
-	closeErr = errors.Join(closeErr, lastErr)
-	closeErr = errors.Join(closeErr, NormalizeError(c.backend.Close(ctx), ErrorBackend, "close consumer backend", ""))
-
-	c.mu.Lock()
-	c.closeErr = closeErr
+	c.closeErr = errors.Join(c.lastErr, NormalizeError(c.backend.Close(ctx), ErrorBackend, "close consumer backend", ""))
 	close(c.closeDone)
-	c.mu.Unlock()
-	return closeErr
 }
