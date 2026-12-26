@@ -228,7 +228,22 @@ jobs:
         run: |
           brew update
           brew install cmake llvm ninja gcovr lcov mpfr gmp gcc
-          echo "$(brew --prefix llvm)/bin" >> $GITHUB_PATH
+          # Homebrew 的 GCC 带版本后缀，裸 gcc 可能指向 Apple Clang。
+          echo "CPATH=$(brew --prefix mpfr)/include:$(brew --prefix gmp)/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$(brew --prefix mpfr)/lib:$(brew --prefix gmp)/lib" >> "$GITHUB_ENV"
+          if [[ "$CC" == gcc ]]; then
+            gcc_bin="$(brew --prefix gcc)/bin"
+            compilers=("$gcc_bin"/gcc-[0-9]*)
+            major="$("${compilers[0]}" -dumpversion)"
+            for tool in gcc g++ gcov; do
+              test -x "$gcc_bin/$tool-$major"
+            done
+            echo "CC=$gcc_bin/gcc-$major" >> "$GITHUB_ENV"
+            echo "CXX=$gcc_bin/g++-$major" >> "$GITHUB_ENV"
+            echo "GCOV=$gcc_bin/gcov-$major" >> "$GITHUB_ENV"
+          else
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Setup C++
         id: setup_cpp
