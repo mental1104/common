@@ -48,6 +48,7 @@ Use this reference after `SKILL.md` triggers. Load only the sections relevant to
 - For C++ class implementations, qualify member field and helper-method access with `this->` when touching state such as `entries_` or `epoll_fd_`; constructor initializer lists and out-of-class function definitions remain unqualified by necessity.
 - Preserve the file-local comment style. Chinese `用法` / `说明` comments are welcome when they explain non-obvious compatibility, ABI, concurrency, or algorithm decisions; avoid noisy comments.
 - C/C++ 格式以仓库根 `.clang-format` 为准：四空格、不使用 Tab，续行四空格，lambda 函数体相对签名缩进一级，不按函数参数列大幅右移。编辑器关闭缩进自动探测，C/C++ 输入缩进也固定为四空格。修改时只格式化本次涉及的文件，避免批量改动无关历史代码。
+- Linux CI 使用 `tools/ci/clang-format-requirements.txt` 中固定的 clang-format 版本执行 `./dev fmt-cpp`，所有已跟踪文件须保持零差异。更新版本时同步核对 x86_64 和 ARM64 安装包、全库格式与重复执行结果。
 - Public APIs need focused tests and, when useful, examples. If Redis++ or middleware behavior is touched, include the specialized devtool command or documented environment requirement.
 - Typical validation: `./dev build-cpp`, `./dev test-cpp`, `./dev coverage-cpp`, `./dev fmt-cpp`, `./dev vet-cpp`, `./dev guard-cpp`, `./dev test-redispp`, `./dev install-cpp`, `./dev verify-install`. For shared C++ changes, locally exercise at least the oldest and newest relevant standards when feasible, for example `CXX_STD=11 ./dev build-cpp --config Debug` and `CXX_STD=23 ./dev build-cpp --config Debug`; rely on the post-merge/manual full CI for the complete OS/compiler/standard matrix.
 
