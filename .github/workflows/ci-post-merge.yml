@@ -55,7 +55,7 @@ jobs:
           if [[ "${BEFORE_SHA}" =~ ^0+$ ]]; then
             changed_files="$(git show --pretty='' --name-only "${HEAD_SHA}")"
           else
-            changed_files="$(git diff --name-only "${BEFORE_SHA}" "${HEAD_SHA}")"
+            changed_files="$(git diff --name-only --no-renames "${BEFORE_SHA}" "${HEAD_SHA}")"
           fi
           printf '%s\n' "${changed_files}"
 
@@ -126,11 +126,25 @@ jobs:
       full_matrix: true
     secrets: inherit
 
-  pages:
+  gate:
+    name: Dev Integration Gate
     needs: [changes, cpp, python, golang, rust, dotnet, java]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check routed workflow results
+        env:
+          GATE_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -m unittest discover -s tools/tests -p 'test_ci_gate.py'
+          python3 tools/ci/check_gate.py
+
+  pages:
+    needs: [changes, gate]
     if: >-
       always() &&
-      needs.changes.result == 'success' &&
+      needs.gate.result == 'success' &&
       needs.changes.outputs.pages == 'true' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')

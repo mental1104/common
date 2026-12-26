@@ -13,7 +13,10 @@ on:
         default: true
 
 env:
+  # 该独立子项目未参与 common 的构建和测试，公共 runner 只检出构建依赖。
+  SKIP_SUBMODULES: cpp/lib/DataStructure
   PYTHONPATH: "${{ github.workspace }}:${{ github.workspace }}/devops"
+  CTEST_NO_TESTS_ACTION: error
   CTEST_V: "${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '-V' }}"
 
 jobs:
@@ -79,7 +82,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang clang-format clang-tidy gcovr lcov \
+          sudo apt-get install -y build-essential cmake ninja-build clang python3-venv clang-tidy gcovr lcov \
             libmpfr-dev libgmp-dev
 
       - name: Install llvm tools for clang
@@ -99,7 +102,13 @@ jobs:
 
       - name: Format C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
-        run: ./dev fmt-cpp
+        run: |
+          python3 -m venv "$RUNNER_TEMP/format-env"
+          "$RUNNER_TEMP/format-env/bin/python" -m pip install --only-binary=:all: --require-hashes -r tools/ci/clang-format-requirements.txt
+          export PATH="$RUNNER_TEMP/format-env/bin:$PATH"
+          clang-format --version
+          ./dev fmt-cpp
+          git diff --exit-code -- cpp/
 
       - name: Build C++
         id: build_cpp
@@ -111,6 +120,7 @@ jobs:
 
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -142,10 +152,12 @@ jobs:
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:
-          os: linux
+          # 合并下载时按压缩包内的路径写入，两个架构需要各自的目录。
+          os: ${{ matrix.arch == 'arm64' && 'linux-arm64' || 'linux' }}
           compiler: ${{ env.COMPILER_LABEL }}
           compiler-key: ${{ env.COMPILER_KEY }}
           cxx-std: ${{ matrix.cxx_std }}
@@ -217,7 +229,22 @@ jobs:
         run: |
           brew update
           brew install cmake llvm ninja gcovr lcov mpfr gmp gcc
-          echo "$(brew --prefix llvm)/bin" >> $GITHUB_PATH
+          # Homebrew 的 GCC 带版本后缀，裸 gcc 可能指向 Apple Clang。
+          echo "CPATH=$(brew --prefix mpfr)/include:$(brew --prefix gmp)/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$(brew --prefix mpfr)/lib:$(brew --prefix gmp)/lib" >> "$GITHUB_ENV"
+          if [[ "$CC" == gcc ]]; then
+            gcc_bin="$(brew --prefix gcc)/bin"
+            compilers=("$gcc_bin"/gcc-[0-9]*)
+            major="$("${compilers[0]}" -dumpversion)"
+            for tool in gcc g++ gcov; do
+              test -x "$gcc_bin/$tool-$major"
+            done
+            echo "CC=$gcc_bin/gcc-$major" >> "$GITHUB_ENV"
+            echo "CXX=$gcc_bin/g++-$major" >> "$GITHUB_ENV"
+            echo "GCOV=$gcc_bin/gcov-$major" >> "$GITHUB_ENV"
+          else
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Setup C++
         id: setup_cpp
@@ -233,6 +260,7 @@ jobs:
 
       - name: Export coverage.xml (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -264,6 +292,7 @@ jobs:
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:
@@ -347,12 +376,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m devtool.cli build-cpp --config Debug
 
+      # MSVC 环境下 coverage-cpp 不调用 CTest，单独运行单元测试并保留失败状态。
+      - name: Test C++
+        run: python -m devtool.cli test-cpp
+
       - name: Coverage C++
         id: coverage_cpp
         run: python -m devtool.cli coverage-cpp
 
       - name: Collect and upload coverage artifacts
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:

@@ -2,9 +2,9 @@
 #include <type_traits>
 
 #include "mental1104/core/concurrency/thread/thread_util.h"
+#include "mental1104/core/debug/timed.h"
 #include "mental1104/foundation/std/callable_traits.h"
 #include "mental1104/foundation/std/invoke_result_support.h"
-#include "mental1104/core/debug/timed.h"
 
 namespace {
 /// 线程池可以持有不可复制任务；公共结果分析不能继承 Timed 的复制策略。

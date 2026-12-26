@@ -1,0 +1,4 @@
+# 固定 Linux x86_64、ARM64 使用的格式化程序，避免 runner 升级造成全库排版漂移。
+clang-format==18.1.8 \
+    --hash=sha256:2de122b8aa78ba49e326f974131caab2c79f4ae877c227cd4e3e5d82a98d21e5 \
+    --hash=sha256:d2db077523bd4517b41fa6adb2e5ee63fc91bc7b641dc6e28b959fa8050cf41b

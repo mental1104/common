@@ -58,8 +58,7 @@ struct callable_signature_impl<R (C::*)(Args...) const noexcept, void>
 
 /// 唯一非模板 operator() 的对象复用成员函数指针分析；不规定实际调用类别。
 template <typename T>
-struct callable_signature_impl<T,
-    std::void_t<decltype(&T::operator())>>
+struct callable_signature_impl<T, std::void_t<decltype(&T::operator())>>
     : callable_signature_impl<decltype(&T::operator())> {};
 }  // namespace detail
 
@@ -102,9 +101,8 @@ struct callable_return_check : std::false_type {};
 
 /// 以调用方提供的精确 F/Args 类别检测返回值；不添加 decay 或左值引用。
 template <typename R, typename F, typename... Args>
-struct callable_return_check<R, F,
-    std::void_t<invoke_result_t<F, Args...>>, Args...>
-    : is_return_compatible<invoke_result_t<F, Args...>, R> {};
+struct callable_return_check<R, F, std::void_t<invoke_result_t<F, Args...>>,
+    Args...> : is_return_compatible<invoke_result_t<F, Args...>, R> {};
 }  // namespace detail
 
 /// 检测一次指定调用是否存在且结果可安全适配 R。不要求可复制；nullptr 等

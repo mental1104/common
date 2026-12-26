@@ -1,8 +1,8 @@
 #include <cassert>
 
 #include "mental1104/extensions/web/drogon_http_client.h"
-#include "mental1104/web/http_client.h"
 #include "mental1104/extensions/web/httplib_http_client.h"
+#include "mental1104/web/http_client.h"
 // 无 SDK include 或 target 宏，按库配置标准独立编译及链接模板。
 class Fake : public mental1104::web::HttpClient<Fake> {
     friend class mental1104::web::HttpClient<Fake>;

@@ -11,11 +11,11 @@ namespace mental1104 {
 // 抽象执行器接口：为将来适配 Boost / 阿里等预留
 class IExecutor {
 public:
-  virtual ~IExecutor() = default;
+    virtual ~IExecutor() = default;
 
-  virtual void execute(std::function<void()> fn) = 0;
+    virtual void execute(std::function<void()> fn) = 0;
 };
 
-} // namespace mental1104
+}  // namespace mental1104
 
-#endif // MENTAL1104_EXECUTOR_H
+#endif  // MENTAL1104_EXECUTOR_H

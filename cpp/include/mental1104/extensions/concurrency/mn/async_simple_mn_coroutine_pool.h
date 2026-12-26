@@ -7,5 +7,5 @@
 namespace mental1104 {
 using MnCoroutinePoolAsyncSimple =
     MnCoroutinePoolT<ThreadPoolExecutor, AsyncSimpleCoroutineScheduler>;
-} // namespace mental1104
+}  // namespace mental1104
 #endif

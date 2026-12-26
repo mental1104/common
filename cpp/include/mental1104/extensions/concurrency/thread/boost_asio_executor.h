@@ -17,7 +17,6 @@
 
 #include "boost/asio/post.hpp"
 #include "boost/asio/thread_pool.hpp"
-
 #include "mental1104/core/concurrency/executor.h"
 
 namespace mental1104 {
@@ -34,22 +33,22 @@ class BoostAsioExecutor
 #endif
 {
 public:
-  explicit BoostAsioExecutor(std::size_t thread_count);
+    explicit BoostAsioExecutor(std::size_t thread_count);
 
-  void execute(std::function<void()> fn) override;
+    void execute(std::function<void()> fn) override;
 
 #if defined(M1104_HAS_ASYNC_SIMPLE)
-  bool schedule(async_simple::Executor::Func func) override;
+    bool schedule(async_simple::Executor::Func func) override;
 
-  using async_simple::Executor::schedule;
+    using async_simple::Executor::schedule;
 #endif
 
-  boost::asio::thread_pool &underlying_pool() { return pool_; }
+    boost::asio::thread_pool &underlying_pool() { return pool_; }
 
 private:
-  boost::asio::thread_pool pool_;
+    boost::asio::thread_pool pool_;
 };
 
-} // namespace mental1104
+}  // namespace mental1104
 
-#endif // MENTAL1104_BOOST_ASIO_EXECUTOR_H
+#endif  // MENTAL1104_BOOST_ASIO_EXECUTOR_H

@@ -86,7 +86,7 @@ HttpResult DrogonHttpClient::execute_once(
     if (content_type != request.headers.end())
         native->setCustomContentTypeString(content_type->second);
     for (auto header = request.headers.begin(); header != request.headers.end();
-        ++header)
+         ++header)
         if (header != content_type)
             native->addHeader(header->first, header->second);
     native->setBody(request.body);

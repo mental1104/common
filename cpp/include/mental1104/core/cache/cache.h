@@ -30,8 +30,7 @@ template <typename H, typename K, typename = void>
 struct IsHashable : std::false_type {};
 template <typename H, typename K>
 struct IsHashable<H, K,
-    std::void_t<decltype(std::declval<const H&>()(
-        std::declval<const K&>()))>>
+    std::void_t<decltype(std::declval<const H&>()(std::declval<const K&>()))>>
     : std::is_convertible<decltype(std::declval<const H&>()(
                               std::declval<const K&>())),
           std::size_t> {};

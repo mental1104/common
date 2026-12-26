@@ -1,7 +1,7 @@
 #include <string>
 
-#include "mental1104/core/cache/cache.h"
 #include "mental1104/composition/logging/adapters/cache_printer.h"
+#include "mental1104/core/cache/cache.h"
 
 namespace {
 struct MoveOnly {
