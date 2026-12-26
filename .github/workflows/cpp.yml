@@ -156,7 +156,8 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/cpp-coverage-artifact
         with:
-          os: linux
+          # 合并下载时按压缩包内的路径写入，两个架构需要各自的目录。
+          os: ${{ matrix.arch == 'arm64' && 'linux-arm64' || 'linux' }}
           compiler: ${{ env.COMPILER_LABEL }}
           compiler-key: ${{ env.COMPILER_KEY }}
           cxx-std: ${{ matrix.cxx_std }}

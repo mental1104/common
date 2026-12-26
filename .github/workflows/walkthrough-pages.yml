@@ -213,6 +213,8 @@ jobs:
                 ("windows", "msvc", std),
               ])
 
+            expected.append(("linux-arm64", "gpp", 23))
+
             def score(e):
               s = 0
               if not is_placeholder(e["status"]):
@@ -292,6 +294,7 @@ jobs:
               for cs in comp_by_os[osn]:
                 tds = "".join(f"<td>{cell(osn, cs, st)}</td>" for st in stds)
                 rows.append(f"<tr><th>{osn} / {cs}</th>{tds}</tr>")
+            rows.append(f"<tr><th>linux-arm64 / gpp</th><td>—</td><td>—</td><td>{cell('linux-arm64', 'gpp', 23)}</td></tr>")
 
             index = f"""<!doctype html>
             <meta charset=\"utf-8\">
