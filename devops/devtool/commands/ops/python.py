@@ -398,8 +398,6 @@ def coverage(env: Mapping[str, str], *, file_pattern: str | None, filter_expr: s
         "--source=.",
         "-m",
         "pytest",
-        "-c",
-        "/dev/null",
         "-k",
         kexpr,
     ]

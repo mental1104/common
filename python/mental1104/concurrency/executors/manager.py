@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, TypeVar
 
 from mental1104.concurrency.executors.config import ExecutorConfig
@@ -156,9 +158,14 @@ class ExecutorManager:
         if self._closed:
             return
         self._closed = True
+        # 3.8 没有 to_thread 和 cancel_futures，已提交的任务须在线程池中排空。
+        loop = asyncio.get_running_loop()
+        options = {"cancel_futures": True} if sys.version_info >= (3, 9) else {}
         await asyncio.gather(
-            asyncio.to_thread(self._io_executor.shutdown, wait=True, cancel_futures=True),
-            asyncio.to_thread(self._cpu_executor.shutdown, wait=True, cancel_futures=True),
+            *(
+                loop.run_in_executor(None, partial(pool.shutdown, wait=True, **options))
+                for pool in (self._io_executor, self._cpu_executor)
+            )
         )
 
     async def _run(
