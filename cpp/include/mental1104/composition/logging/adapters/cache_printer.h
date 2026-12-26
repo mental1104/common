@@ -1,8 +1,8 @@
 #ifndef MENTAL1104_LOGGING_ADAPTERS_CACHE_PRINTER_H
 #define MENTAL1104_LOGGING_ADAPTERS_CACHE_PRINTER_H
 
-#include "mental1104/core/cache/cache.h"
 #include "mental1104/composition/logging/log.h"
+#include "mental1104/core/cache/cache.h"
 
 namespace mental1104 {
 namespace log_detail {

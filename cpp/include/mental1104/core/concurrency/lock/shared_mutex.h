@@ -10,8 +10,9 @@
 namespace mental1104 {
 namespace detail {
 using shared_mutex_t = std::shared_mutex;
-template <typename Mutex> using shared_lock_t = std::shared_lock<Mutex>;
-} // namespace detail
-} // namespace mental1104
+template <typename Mutex>
+using shared_lock_t = std::shared_lock<Mutex>;
+}  // namespace detail
+}  // namespace mental1104
 
-#endif // MENTAL1104_CONCURRENCY_LOCK_SHARED_MUTEX_H
+#endif  // MENTAL1104_CONCURRENCY_LOCK_SHARED_MUTEX_H

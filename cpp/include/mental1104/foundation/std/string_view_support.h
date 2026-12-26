@@ -3,9 +3,9 @@
 
 /// @file
 /// 字符串兼容类型；与只负责版本探测和构建配置的 compiler_support.h 分离。
-#include "mental1104/foundation/std/environment/compiler_support.h"
-
 #include <string_view>
+
+#include "mental1104/foundation/std/environment/compiler_support.h"
 #define M1104_HAS_STRING_VIEW 1
 
 namespace mental1104 {

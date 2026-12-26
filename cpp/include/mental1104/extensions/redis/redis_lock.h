@@ -1,13 +1,13 @@
 #pragma once
-#include <chrono>
-#include <memory>
-#include <string>
-
-#include "mental1104/foundation/std/environment/compiler_support.h"
 #include <sw/redis++/cxx17/sw/redis++/cxx_utils.h>
 #include <sw/redis++/redis++.h>
 
+#include <chrono>
+#include <memory>
+#include <string>
 #include <type_traits>
+
+#include "mental1104/foundation/std/environment/compiler_support.h"
 
 using namespace sw::redis;
 

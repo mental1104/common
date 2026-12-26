@@ -73,8 +73,7 @@ int main() {
         return 1;
 
     const auto info = mental1104::log_detail::format_container(forward);
-    if (!check(
-            info.find("(size: ") == std::string::npos,
+    if (!check(info.find("(size: ") == std::string::npos,
             "unsized metadata compatibility"))
         return 1;
     if (!check((info.find("[File: ") != std::string::npos) ==

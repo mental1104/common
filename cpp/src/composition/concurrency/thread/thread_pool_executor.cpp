@@ -6,7 +6,7 @@ ThreadPoolExecutor::ThreadPoolExecutor(std::size_t thread_count)
     : pool_(thread_count) {}
 
 void ThreadPoolExecutor::execute(std::function<void()> fn) {
-  this->pool_.submit(std::move(fn));
+    this->pool_.submit(std::move(fn));
 }
 
-} // namespace mental1104
+}  // namespace mental1104

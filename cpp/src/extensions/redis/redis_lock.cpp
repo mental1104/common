@@ -56,8 +56,8 @@ void RedisLock::unlock_or_throw() {
     //   ARGV 从 {value_} 传入，对应 Lua 中 ARGV[1]（同样 1 起始）。
     //   key_/value_ 都是 std::string，sw::redis++ 会按完整字符串传给
     //   Redis（KEYS[1] 是整个字符串，不是第一个字符）。
-    auto result = this->redis_->eval<long long>(
-        lua_script, {this->key_}, {this->value_});
+    auto result =
+        this->redis_->eval<long long>(lua_script, {this->key_}, {this->value_});
     if (result == 0) {
         M1104_LOG_WARNING("unlock: lock not held or value mismatch");
     }

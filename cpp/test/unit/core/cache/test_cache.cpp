@@ -7,8 +7,8 @@
 #include <thread>
 #include <vector>
 
-#include "mental1104/core/cache/cache.h"
 #include "mental1104/composition/logging/adapters/cache_printer.h"
+#include "mental1104/core/cache/cache.h"
 
 TEST(FunctionCache, MinimalCompleteUsage) {
     int calls = 0;

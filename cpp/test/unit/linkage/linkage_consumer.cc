@@ -1,18 +1,18 @@
 #include "linkage_consumer.h"
 
-#include "mental1104/composition/cache/bloom_filter.h"
-#include "mental1104/platform/c_api/c_api_raii.h"
-#include "mental1104/core/concurrency/coroutine/task.h"
-#include "mental1104/core/resilience/exponential_backoff.h"
-#include "mental1104/composition/concurrency/thread/thread_pool_executor.h"
-#include "mental1104/core/cache/cache.h"
-#include "mental1104/extensions/json/codec.h"
-#include "mental1104/foundation/std/string_view_support.h"
-#include "mental1104/core/math/random.h"
-#include "mental1104/core/string/string_utils.h"
-
 #include <cstdio>
 #include <future>
+
+#include "mental1104/composition/cache/bloom_filter.h"
+#include "mental1104/composition/concurrency/thread/thread_pool_executor.h"
+#include "mental1104/core/cache/cache.h"
+#include "mental1104/core/concurrency/coroutine/task.h"
+#include "mental1104/core/math/random.h"
+#include "mental1104/core/resilience/exponential_backoff.h"
+#include "mental1104/core/string/string_utils.h"
+#include "mental1104/extensions/json/codec.h"
+#include "mental1104/foundation/std/string_view_support.h"
+#include "mental1104/platform/c_api/c_api_raii.h"
 
 namespace linkage_test {
 namespace {
@@ -40,8 +40,8 @@ mental1104::Task consumer_task(int &steps) {
 }  // namespace
 
 Observation observe_consumer() {
-    auto cache = mental1104::make_lru_cache(
-        2, [](int value) { return value + 1; });
+    auto cache =
+        mental1104::make_lru_cache(2, [](int value) { return value + 1; });
     BasicBloomFilter<PrivateKey, PrivateHash> filter(100, 0.01);
     filter.insert(PrivateKey{7});
 
@@ -97,8 +97,6 @@ mental1104::LogLevel consumer_log_level() {
     return mental1104::get_log_level();
 }
 
-void write_consumer_log() {
-    mental1104::log.info("linked-message");
-}
+void write_consumer_log() { mental1104::log.info("linked-message"); }
 
 }  // namespace linkage_test

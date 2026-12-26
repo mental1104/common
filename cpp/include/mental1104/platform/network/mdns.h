@@ -49,7 +49,8 @@ using MdnsLookupResult = std::optional<MdnsEndpoint>;
 using MdnsLookupResult = std::unique_ptr<MdnsEndpoint>;
 #endif
 
-/// 尚未接入 Avahi 或 Bonjour。Publish 始终失败，FindByKey 返回空，Stop 可重复调用。
+/// 尚未接入 Avahi 或 Bonjour。Publish 始终失败，FindByKey 返回空，Stop
+/// 可重复调用。
 class MdnsClient {
 public:
     MdnsClient();
@@ -64,8 +65,7 @@ public:
     bool Publish(const MdnsServiceInfo& service);
 
     MdnsLookupResult FindByKey(
-        const std::string& service_type,
-        const std::string& identity_key);
+        const std::string& service_type, const std::string& identity_key);
 
     void Stop();
 

@@ -4,29 +4,29 @@
 namespace mental1104 {
 
 Task::~Task() {
-  if (this->handle_) {
-    this->handle_.destroy();
-  }
+    if (this->handle_) {
+        this->handle_.destroy();
+    }
 }
 
 Task &Task::operator=(Task &&other) noexcept {
-  if (this != &other) {
-    if (this->handle_) {
-      this->handle_.destroy();
+    if (this != &other) {
+        if (this->handle_) {
+            this->handle_.destroy();
+        }
+        this->handle_ = other.handle_;
+        other.handle_ = nullptr;
     }
-    this->handle_ = other.handle_;
-    other.handle_ = nullptr;
-  }
-  return *this;
+    return *this;
 }
 
 bool Task::done() const { return !this->handle_ || this->handle_.done(); }
 
 void Task::resume() {
-  if (this->handle_ && !this->handle_.done()) {
-    this->handle_.resume();
-  }
+    if (this->handle_ && !this->handle_.done()) {
+        this->handle_.resume();
+    }
 }
 
-} // namespace mental1104
+}  // namespace mental1104
 #endif

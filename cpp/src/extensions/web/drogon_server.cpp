@@ -1,5 +1,4 @@
 #include "mental1104/extensions/web/drogon_server.h"
-#include "mental1104/foundation/std/environment/platform_support.h"
 
 #include <drogon/HttpAppFramework.h>
 #include <drogon/HttpFilter.h>
@@ -15,6 +14,8 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
+
+#include "mental1104/foundation/std/environment/platform_support.h"
 
 #if M1104_OS_LINUX
 #include <sys/socket.h>
