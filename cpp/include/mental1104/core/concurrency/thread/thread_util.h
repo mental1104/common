@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <thread>
@@ -63,8 +64,16 @@ auto ThreadPool::submit(F &&f,
                          std::forward<Args>(args)...)]() mutable -> ReturnType {
         return std::apply(std::move(func), std::move(args_tuple));
     };
+#if defined(_MSVC_STL_VERSION) && _MSVC_STL_VERSION == 142
+    // VS 2019 的 packaged_task 内部要求目标可复制。只复制共享句柄，
+    // 任务对象仍由一次提交独占并且只调用一次。
+    auto callable = std::make_shared<decltype(bound)>(std::move(bound));
+    auto task = std::make_shared<std::packaged_task<ReturnType()>>(
+        [callable]() -> ReturnType { return (*callable)(); });
+#else
     auto task =
         std::make_shared<std::packaged_task<ReturnType()>>(std::move(bound));
+#endif
 
     std::future<ReturnType> result = task->get_future();
     // 任务包装保留具体结果类型，入队同步由库中的固定签名核心负责。
