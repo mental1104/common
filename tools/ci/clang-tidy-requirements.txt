@@ -1,0 +1,4 @@
+# 两种 Linux 架构使用同一版本，避免 clang-tidy 18 把预期抛出异常的移动后访问判为误用。
+clang-tidy==21.1.6 \
+    --hash=sha256:d954cc13d87aa6ba847eac4d26bec019024c54c2968389444eed6d4201ec45e6 \
+    --hash=sha256:685e549e80461afb0f0c420ecfd0427e8bf38b927e989bdfee49dab4a9794cd1

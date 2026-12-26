@@ -94,7 +94,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang python3-venv clang-tidy gcovr lcov \
+          sudo apt-get install -y build-essential cmake ninja-build clang python3-venv gcovr lcov \
             libmpfr-dev libgmp-dev
 
       - name: Install llvm tools for clang
@@ -177,7 +177,11 @@ jobs:
 
       - name: Vet C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
-        run: ./dev vet-cpp
+        run: |
+          "$RUNNER_TEMP/format-env/bin/python" -m pip install --only-binary=:all: --require-hashes -r tools/ci/clang-tidy-requirements.txt
+          export PATH="$RUNNER_TEMP/format-env/bin:$PATH"
+          clang-tidy --version
+          ./dev vet-cpp
 
       - name: Guard C++
         if: ${{ matrix.compiler == 'gcc' && matrix.cxx_std == '23' }}
