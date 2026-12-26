@@ -16,6 +16,7 @@ env:
   # 该独立子项目未参与 common 的构建和测试，公共 runner 只检出构建依赖。
   SKIP_SUBMODULES: cpp/lib/DataStructure
   PYTHONPATH: "${{ github.workspace }}:${{ github.workspace }}/devops"
+  CTEST_NO_TESTS_ACTION: error
   CTEST_V: "${{ (vars.CI_VERBOSE_LOGS == 'false' || inputs.verbose_logs == false || inputs.verbose_logs == 'false') && '' || '-V' }}"
 
 jobs:
@@ -358,6 +359,10 @@ jobs:
           python -m devtool.cli build-export-cpp --config Debug
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m devtool.cli build-cpp --config Debug
+
+      # MSVC 环境下 coverage-cpp 不调用 CTest，单独运行单元测试并保留失败状态。
+      - name: Test C++
+        run: python -m devtool.cli test-cpp
 
       - name: Coverage C++
         id: coverage_cpp
