@@ -190,10 +190,10 @@ TEST(ConcurrentQueueTest, CloseWakesBlockedConsumer) {
 }
 
 TEST(ConcurrentQueueTest, MultipleProducersAndConsumersDeliverEachItemOnce) {
-    constexpr int producer_count = 4;
-    constexpr int consumer_count = 4;
-    constexpr int items_per_producer = 500;
-    constexpr int total_items = producer_count * items_per_producer;
+    static constexpr int producer_count = 4;
+    static constexpr int consumer_count = 4;
+    static constexpr int items_per_producer = 500;
+    static constexpr int total_items = producer_count * items_per_producer;
     mental1104::ConcurrentQueue<int> queue(32);
 
     std::vector<std::atomic<int>> seen(static_cast<std::size_t>(total_items));
