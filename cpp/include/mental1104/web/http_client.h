@@ -142,7 +142,7 @@ public:
         detail::HttpAttemptState state(policy, this->runtime_, started);
         HttpResult result;
         for (std::size_t attempt = 0; attempt < policy.max_attempts;
-            ++attempt) {
+             ++attempt) {
             const auto remaining = state.remaining();
             if (remaining.count() <= 0) return detail::budget_exceeded(result);
             result = this->execute_attempt(

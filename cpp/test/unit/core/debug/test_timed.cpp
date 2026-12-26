@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "mental1104/foundation/std/environment/compiler_support.h"
 #include "mental1104/core/debug/timed.h"
+#include "mental1104/foundation/std/environment/compiler_support.h"
 
 /// Timed 行为测试共享的框架入口，无额外准备或清理状态。
 class TimedTest : public ::testing::Test {};
@@ -19,7 +19,7 @@ class TimedTest : public ::testing::Test {};
 int add(int a, int b) { return a + b; }
 
 void dummy_task(int delay_ms) {
-  std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
 }
 
 TEST_F(TimedTest, MinimalCompleteUsage) {
@@ -142,65 +142,62 @@ TEST_F(TimedTest, ForwardsMoveOnlyValue) {
 }
 
 TEST_F(TimedTest, ForwardsMutableLvalueReference) {
-  /// 递增调用方对象并返回修改后的值。
-  /// @param value 调用期间有效的可写整数引用。
-  /// @return 递增后的整数。
-  auto timed_value = mental1104::make_timed(+[](int &value) -> int {
-    return ++value;
-  });
-  int value = 10;
-  EXPECT_EQ(timed_value(value), 11);
-  EXPECT_EQ(value, 11);
+    /// 递增调用方对象并返回修改后的值。
+    /// @param value 调用期间有效的可写整数引用。
+    /// @return 递增后的整数。
+    auto timed_value =
+        mental1104::make_timed(+[](int &value) -> int { return ++value; });
+    int value = 10;
+    EXPECT_EQ(timed_value(value), 11);
+    EXPECT_EQ(value, 11);
 
-  /// 递增调用方对象。
-  /// @param value 调用期间有效的可写整数引用。
-  auto timed_void = mental1104::make_timed(+[](int &value) { ++value; });
-  timed_void(value);
-  EXPECT_EQ(value, 12);
+    /// 递增调用方对象。
+    /// @param value 调用期间有效的可写整数引用。
+    auto timed_void = mental1104::make_timed(+[](int &value) { ++value; });
+    timed_void(value);
+    EXPECT_EQ(value, 12);
 }
 
 TEST_F(TimedTest, ForwardsConstLvalueReference) {
-  /// 返回借用对象的地址以核对身份。
-  /// @param value 调用期间有效的只读整数引用。
-  /// @return 原对象的只读指针，不转移所有权。
-  auto timed_value = mental1104::make_timed(+[](const int &value) -> const int * {
-    return &value;
-  });
-  const int value = 42;
-  EXPECT_EQ(timed_value(value), &value);
+    /// 返回借用对象的地址以核对身份。
+    /// @param value 调用期间有效的只读整数引用。
+    /// @return 原对象的只读指针，不转移所有权。
+    auto timed_value = mental1104::make_timed(
+        +[](const int &value) -> const int * { return &value; });
+    const int value = 42;
+    EXPECT_EQ(timed_value(value), &value);
 
-  /// 在 void 调用内部核对只读对象的身份与值。
-  /// @param value 调用期间有效的只读整数引用。
-  /// @param expected 原对象的非空借用指针，不转移所有权。
-  auto timed_void = mental1104::make_timed(
-      +[](const int &value, const int *expected) {
-        EXPECT_EQ(&value, expected);
-        EXPECT_EQ(value, 42);
-      });
-  timed_void(value, &value);
+    /// 在 void 调用内部核对只读对象的身份与值。
+    /// @param value 调用期间有效的只读整数引用。
+    /// @param expected 原对象的非空借用指针，不转移所有权。
+    auto timed_void =
+        mental1104::make_timed(+[](const int &value, const int *expected) {
+            EXPECT_EQ(&value, expected);
+            EXPECT_EQ(value, 42);
+        });
+    timed_void(value, &value);
 }
 
 TEST_F(TimedTest, ForwardsRvalueReference) {
-  /// 在借用字符串末尾追加字符。
-  /// @param value 调用期间有效的字符串右值引用，会修改原对象。
-  /// @return 追加后的字符串长度。
-  auto timed_value = mental1104::make_timed(
-      +[](std::string &&value) -> std::string::size_type {
-        value += "!";
-        return value.size();
-      });
-  std::string value = "value";
-  EXPECT_EQ(timed_value(std::move(value)), 6u);
-  EXPECT_EQ(value, "value!");
+    /// 在借用字符串末尾追加字符。
+    /// @param value 调用期间有效的字符串右值引用，会修改原对象。
+    /// @return 追加后的字符串长度。
+    auto timed_value = mental1104::make_timed(
+        +[](std::string &&value) -> std::string::size_type {
+            value += "!";
+            return value.size();
+        });
+    std::string value = "value";
+    EXPECT_EQ(timed_value(std::move(value)), 6u);
+    EXPECT_EQ(value, "value!");
 
-  /// 在借用字符串末尾追加字符。
-  /// @param value 调用期间有效的字符串右值引用，会修改原对象。
-  auto timed_void = mental1104::make_timed(+[](std::string &&value) {
-    value += "?";
-  });
-  std::string void_value = "void";
-  timed_void(std::move(void_value));
-  EXPECT_EQ(void_value, "void?");
+    /// 在借用字符串末尾追加字符。
+    /// @param value 调用期间有效的字符串右值引用，会修改原对象。
+    auto timed_void =
+        mental1104::make_timed(+[](std::string &&value) { value += "?"; });
+    std::string void_value = "void";
+    timed_void(std::move(void_value));
+    EXPECT_EQ(void_value, "void?");
 }
 
 /// 记录目标构造时的复制/移动次数，并维护独立的累计状态。
@@ -646,10 +643,12 @@ TEST_F(TimedTest, RejectsUnsafeReferenceReturnAdaptations) {
 TEST_F(TimedTest, ReferenceReturnExceptionsHaveNoExitMessage) {
     /// @return 不返回引用，始终抛出目标异常。
     auto lvalue = mental1104::make_timed(
-        []() -> int & { throw std::runtime_error("reference failure"); }, mental1104::make_console_timed_observer("LvalueFailure"));
+        []() -> int & { throw std::runtime_error("reference failure"); },
+        mental1104::make_console_timed_observer("LvalueFailure"));
     /// @return 不返回引用，始终抛出目标异常。
     auto rvalue = mental1104::make_timed(
-        []() -> int && { throw std::runtime_error("reference failure"); }, mental1104::make_console_timed_observer("RvalueFailure"));
+        []() -> int && { throw std::runtime_error("reference failure"); },
+        mental1104::make_console_timed_observer("RvalueFailure"));
     testing::internal::CaptureStdout();
     EXPECT_THROW(lvalue(), std::runtime_error);
     EXPECT_THROW(rvalue(), std::runtime_error);

@@ -13,16 +13,16 @@ namespace mental1104 {
 
 class ThreadPoolExecutor : public IExecutor {
 public:
-  explicit ThreadPoolExecutor(std::size_t thread_count);
+    explicit ThreadPoolExecutor(std::size_t thread_count);
 
-  void execute(std::function<void()> fn) override;
+    void execute(std::function<void()> fn) override;
 
-  ::ThreadPool &underlying_pool() { return pool_; }
+    ::ThreadPool &underlying_pool() { return pool_; }
 
 private:
-  ::ThreadPool pool_;
+    ::ThreadPool pool_;
 };
 
-} // namespace mental1104
+}  // namespace mental1104
 
-#endif // MENTAL1104_THREAD_POOL_EXECUTOR_H
+#endif  // MENTAL1104_THREAD_POOL_EXECUTOR_H

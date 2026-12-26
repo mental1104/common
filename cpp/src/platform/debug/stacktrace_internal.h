@@ -1,10 +1,10 @@
 #ifndef STACKTRACE_INTERNAL_H_
 #define STACKTRACE_INTERNAL_H_
 
-#include "mental1104/platform/debug/stacktrace.h"
-
 #include <stddef.h>
 #include <stdint.h>
+
+#include "mental1104/platform/debug/stacktrace.h"
 
 COMMON_EXTERN_C_BEGIN
 

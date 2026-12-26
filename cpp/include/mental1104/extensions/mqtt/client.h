@@ -12,58 +12,59 @@ namespace mqtt {
 ///
 /// 类型直接表达 MQTT 协议的三个合法等级，避免调用方通过裸整数传入无效值。
 enum class QoS {
-  AtMostOnce = 0,
-  AtLeastOnce = 1,
-  ExactlyOnce = 2,
+    AtMostOnce = 0,
+    AtLeastOnce = 1,
+    ExactlyOnce = 2,
 };
 
 /// MQTT 客户端操作错误类型。
 enum class ErrorCode {
-  None,
-  InvalidArgument,
-  Unavailable,
-  NotConnected,
-  Backend,
-  Timeout,
+    None,
+    InvalidArgument,
+    Unavailable,
+    NotConnected,
+    Backend,
+    Timeout,
 };
 
 /// MQTT 客户端操作结果。
 ///
-/// Result 使用值语义返回稳定错误信息，不把 libmosquitto 的错误码泄漏到公共接口。
+/// Result 使用值语义返回稳定错误信息，不把 libmosquitto
+/// 的错误码泄漏到公共接口。
 struct Result {
-  bool ok;
-  ErrorCode code;
-  std::string message;
+    bool ok;
+    ErrorCode code;
+    std::string message;
 
-  static Result success();
+    static Result success();
 
-  static Result failure(ErrorCode code, const std::string &message);
+    static Result failure(ErrorCode code, const std::string &message);
 
 private:
-  Result(bool ok_value, ErrorCode code_value,
-         const std::string &message_value);
+    Result(
+        bool ok_value, ErrorCode code_value, const std::string &message_value);
 };
 
 /// MQTT 客户端连接参数。
 struct ClientOptions {
-  std::string host;
-  int port;
-  std::string client_id;
-  int keep_alive_seconds;
-  bool clean_session;
-  std::chrono::milliseconds connect_timeout;
+    std::string host;
+    int port;
+    std::string client_id;
+    int keep_alive_seconds;
+    bool clean_session;
+    std::chrono::milliseconds connect_timeout;
 
-  ClientOptions();
+    ClientOptions();
 };
 
 /// 一条已经从 broker 接收并复制到本地存储的 MQTT 消息。
 struct Message {
-  std::string topic;
-  std::string payload;
-  QoS qos;
-  bool retained;
+    std::string topic;
+    std::string payload;
+    QoS qos;
+    bool retained;
 
-  Message();
+    Message();
 };
 
 /// MQTT 消息回调。
@@ -82,35 +83,35 @@ bool available();
 /// 出现生命周期歧义。析构会尽力断开连接并回收网络线程。
 class Client {
 public:
-  explicit Client(const ClientOptions &options);
+    explicit Client(const ClientOptions &options);
 
-  ~Client() noexcept;
+    ~Client() noexcept;
 
-  Client(const Client &) = delete;
-  Client &operator=(const Client &) = delete;
-  Client(Client &&) = delete;
-  Client &operator=(Client &&) = delete;
+    Client(const Client &) = delete;
+    Client &operator=(const Client &) = delete;
+    Client(Client &&) = delete;
+    Client &operator=(Client &&) = delete;
 
-  Result connect();
+    Result connect();
 
-  Result disconnect();
+    Result disconnect();
 
-  Result publish(const std::string &topic, const std::string &payload,
-                 QoS qos = QoS::AtMostOnce, bool retained = false);
+    Result publish(const std::string &topic, const std::string &payload,
+        QoS qos = QoS::AtMostOnce, bool retained = false);
 
-  Result subscribe(const std::string &topic_filter,
-                   QoS qos = QoS::AtMostOnce);
+    Result subscribe(
+        const std::string &topic_filter, QoS qos = QoS::AtMostOnce);
 
-  Result unsubscribe(const std::string &topic_filter);
+    Result unsubscribe(const std::string &topic_filter);
 
-  void set_message_handler(const MessageHandler &handler);
+    void set_message_handler(const MessageHandler &handler);
 
-  bool connected() const;
+    bool connected() const;
 
 private:
-  class Impl;
-  std::unique_ptr<Impl> impl_;
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
-} // namespace mqtt
-} // namespace mental1104
+}  // namespace mqtt
+}  // namespace mental1104

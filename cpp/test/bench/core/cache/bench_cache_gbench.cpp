@@ -64,8 +64,8 @@ struct CacheSample {
     std::size_t hits = 0, misses = 0;
 };
 template <typename Cache>
-auto sample_cache(const Cache& cache, int)
-    -> decltype(cache.cache_info(), CacheSample()) {
+auto sample_cache(
+    const Cache& cache, int) -> decltype(cache.cache_info(), CacheSample()) {
     const auto info = cache.cache_info();
     CacheSample sample;
     sample.available = true;
@@ -111,7 +111,7 @@ void measure(benchmark::State& state, Cache& cache, int hot_request_percent,
         benchmark::DoNotOptimize(cache(key()));
         latency.push_back(std::chrono::duration<double, std::nano>(
             std::chrono::steady_clock::now() - a)
-                .count());
+                              .count());
     }
     if (state.thread_index() != 0) return;
     state.counters["hot_request_pct"] = hot_request_percent;

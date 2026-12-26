@@ -9,7 +9,8 @@
 #define MENTAL1104_STD_COMPILER_SUPPORT_H
 
 /// @file
-/// C++ 版本、头文件可用性与生成构建配置；字符串类型由 string_view_support.h 提供。
+/// C++ 版本、头文件可用性与生成构建配置；字符串类型由 string_view_support.h
+/// 提供。
 
 // Normalize the C++ version macro:
 // - MSVC sets __cplusplus inconsistently; _MSVC_LANG is the reliable one there.
@@ -26,7 +27,7 @@
 #define M1104_CXX17 201703L
 #define M1104_CXX20 202002L
 #define M1104_CXX23 202302L
-#define M1104_CXX26 202600L // placeholder; update when the standard finalizes
+#define M1104_CXX26 202600L  // placeholder; update when the standard finalizes
 
 // 表示当前语言标准至少达到该版本；使用 #if，而非只检查是否定义的 #ifdef。
 // 三元表达式保持原有 int 类型的 0/1，整体括号保证参与外部运算时的优先级。
@@ -50,4 +51,4 @@
 #include <mental1104/build_config.h>
 #endif
 
-#endif // MENTAL1104_STD_COMPILER_SUPPORT_H
+#endif  // MENTAL1104_STD_COMPILER_SUPPORT_H

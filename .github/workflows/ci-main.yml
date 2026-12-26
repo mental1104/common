@@ -4,20 +4,6 @@ on:
   pull_request:
     branches: [dev]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "cpp/**"
-      - "python/**"
-      - "golang/**"
-      - "rust/**"
-      - "dotnet/**"
-      - "java/**"
-      - "export/**"
-      - "devops/**"
-      - "tools/ci/**"
-      - "tools/walkthrough/**"
-      - ".github/actions/**"
-      - ".github/workflows/**"
-      - "dev"
   workflow_dispatch:
 
 permissions:
@@ -56,7 +42,7 @@ jobs:
 
           # 显式比较 PR 的 base/head，避免 checkout 的临时 merge commit 干扰路径判断。
           git fetch --no-tags origin "${BASE_SHA}" "${HEAD_SHA}"
-          changed_files="$(git diff --name-only "${BASE_SHA}" "${HEAD_SHA}")"
+          changed_files="$(git diff --name-only --no-renames "${BASE_SHA}...${HEAD_SHA}")"
           printf '%s\n' "${changed_files}"
 
           route() {
@@ -143,14 +129,28 @@ jobs:
       full_matrix: ${{ github.event_name == 'workflow_dispatch' }}
     secrets: inherit
 
+  gate:
+    name: PR Gate
+    needs: [changes, cpp, python, golang, rust, dotnet, java]
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check routed workflow results
+        env:
+          GATE_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -m unittest discover -s tools/tests -p 'test_ci_gate.py'
+          python3 tools/ci/check_gate.py
+
   notify-manual-failure:
     name: Notify manual failure
-    needs: [cpp, python, golang, rust, dotnet, java]
+    needs: gate
     if: >-
       always() &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/dev' &&
-      contains(needs.*.result, 'failure')
+      needs.gate.result == 'failure'
     runs-on: ubuntu-latest
     steps:
       - name: Send failure email

@@ -44,16 +44,14 @@ jobs:
         run: |
           mvn -B -f java/pom.xml verify
       - name: Setup Java
-        continue-on-error: true
         run: ./dev setup-java
       - name: Build Java
-        continue-on-error: true
         run: ./dev build-java
       - name: Coverage Java
-        continue-on-error: true
         run: ./dev coverage-java
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -69,6 +67,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -78,6 +77,7 @@ jobs:
           cp -f cov.json "_cov/java/${artifact_key}/cov.json" 2>/dev/null || true
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -130,16 +130,14 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: "maven"
       - name: Setup Java
-        continue-on-error: true
         run: ./dev setup-java
       - name: Build Java
-        continue-on-error: true
         run: ./dev build-java
       - name: Coverage Java
-        continue-on-error: true
         run: ./dev coverage-java
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -155,6 +153,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           set +e
@@ -164,6 +163,7 @@ jobs:
           cp -f cov.json "_cov/java/${artifact_key}/cov.json" 2>/dev/null || true
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -219,16 +219,14 @@ jobs:
       - name: Install Maven
         run: choco install maven -y
       - name: Setup Java
-        continue-on-error: true
         run: python -m devtool.cli setup-java
       - name: Build Java
-        continue-on-error: true
         run: python -m devtool.cli build-java
       - name: Coverage Java
-        continue-on-error: true
         run: python -m devtool.cli coverage-java
       - name: Extract cov.json (never fail)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           python tools/ci/extract_coverage_java.py --os windows --java "${{ matrix.java }}" --xml java/flink-datastream-demo/target/site/jacoco/jacoco.xml --out cov.json
@@ -239,6 +237,7 @@ jobs:
       - name: Stash coverage files (unique path)
         id: stash
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         run: |
           $artifactKey = "windows-jdk${{ matrix.java }}"
@@ -247,6 +246,7 @@ jobs:
           Copy-Item -Force cov.json "_cov/java/$artifactKey/cov.json" -ErrorAction SilentlyContinue
       - name: Upload coverage artifacts (unique)
         if: always()
+        # 仅收集覆盖率产物，测试和覆盖率命令已单独判定。
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -262,6 +262,7 @@ jobs:
         run: python -m devtool.cli uninstall-java
       - name: verify-uninstall-java (expect failure)
         id: verify_uninstall_java
+        # 反向验证，下一步检查 outcome 并在卸载后仍可用时失败。
         continue-on-error: true
         env:
           VERIFY_REQUIRE_INSTALL: "1"

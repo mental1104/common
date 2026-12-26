@@ -12,11 +12,11 @@
 
 // M1104_HAS_STD_BARRIER 始终展开为 0 或 1，调用方只需使用统一的 #if
 // 分支，不需要再次判断语言版本、头文件和特性测试宏。
-#if M1104_HAS_CXX20 && defined(__cpp_lib_barrier) &&                         \
+#if M1104_HAS_CXX20 && defined(__cpp_lib_barrier) && \
     __cpp_lib_barrier >= 201907L
 #define M1104_HAS_STD_BARRIER 1
 #else
 #define M1104_HAS_STD_BARRIER 0
 #endif
 
-#endif // MENTAL1104_STD_BARRIER_SUPPORT_H
+#endif  // MENTAL1104_STD_BARRIER_SUPPORT_H

@@ -8,10 +8,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "mental1104/platform/c_api/c_api_raii.h"
-#include "mental1104/core/cache/cache.h"
-#include "mental1104/composition/logging/log.h"
 #include "mental1104/composition/logging/adapters/cache_printer.h"
+#include "mental1104/composition/logging/log.h"
+#include "mental1104/core/cache/cache.h"
+#include "mental1104/platform/c_api/c_api_raii.h"
 
 using mental1104::make_cache;
 using mental1104::make_lfu_cache;
@@ -165,9 +165,8 @@ TEST(ContainerPrinterTest, PrintForwardList) {
     // clang-format off
     const int line = __LINE__; const auto out = mental1104::log_detail::format_container(values);
     // clang-format on
-    EXPECT_EQ(expected_container_prefix(line, -1) +
-                  "{1, 2, 3, 4, 5, 6, 7}\n",
-        out);
+    EXPECT_EQ(
+        expected_container_prefix(line, -1) + "{1, 2, 3, 4, 5, 6, 7}\n", out);
 }
 
 TEST(ContainerPrinterTest, PrintList) {
@@ -237,19 +236,19 @@ TEST(ContainerPrinterTest, PrintUnorderMap) {
 }
 
 TEST(LRUFunctionCacheTest, PrintStatistics) {
-  auto cache = make_lru_cache(3, [](int x) { return x * x; });
-  cache(1);
-  cache(1);
-  EXPECT_EQ(mental1104::log_detail::format_value(cache),
-      "{hits: 1, misses: 1, currsize: 1, maxsize: 3}");
+    auto cache = make_lru_cache(3, [](int x) { return x * x; });
+    cache(1);
+    cache(1);
+    EXPECT_EQ(mental1104::log_detail::format_value(cache),
+        "{hits: 1, misses: 1, currsize: 1, maxsize: 3}");
 }
 
 TEST(LFUFunctionCacheTest, PrintStatistics) {
-  auto cache = make_lfu_cache(3, [](int x) { return x * x; });
-  cache(2);
-  EXPECT_EQ(mental1104::log_detail::format_value(cache),
-      "{hits: 0, misses: 1, currsize: 1, maxsize: 3}");
-  auto unlimited = mental1104::make_cache([] { return 42; });
-  EXPECT_EQ(mental1104::log_detail::format_value(unlimited),
-      "{hits: 0, misses: 0, currsize: 0, maxsize: unbounded}");
+    auto cache = make_lfu_cache(3, [](int x) { return x * x; });
+    cache(2);
+    EXPECT_EQ(mental1104::log_detail::format_value(cache),
+        "{hits: 0, misses: 1, currsize: 1, maxsize: 3}");
+    auto unlimited = mental1104::make_cache([] { return 42; });
+    EXPECT_EQ(mental1104::log_detail::format_value(unlimited),
+        "{hits: 0, misses: 0, currsize: 0, maxsize: unbounded}");
 }

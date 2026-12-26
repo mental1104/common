@@ -21,8 +21,7 @@ struct ContainsHasKeyType : std::false_type {};
 /// 含 key_type 的容器必须使用键查找，不能因查询类型错误退回元素扫描。
 /// @tparam Container 定义了 key_type 的容器类型。
 template <typename Container>
-struct ContainsHasKeyType<Container,
-    std::void_t<typename Container::key_type>>
+struct ContainsHasKeyType<Container, std::void_t<typename Container::key_type>>
     : std::true_type {};
 
 /// 默认不将未知迭代器交给标准算法；基本遍历由扫描重载单独检查。
@@ -41,10 +40,8 @@ struct ContainsUseStdFind : std::false_type {};
 /// @tparam T 查询值类型；相等结果须满足标准算法的隐式布尔转换。
 template <typename Iterator, typename Sentinel, typename T>
 struct ContainsUseStdFind<Iterator, Sentinel, T,
-    std::void_t<
-        typename std::iterator_traits<Iterator>::iterator_category,
-        decltype(*std::declval<Iterator &>() ==
-                 std::declval<const T &>())>>
+    std::void_t<typename std::iterator_traits<Iterator>::iterator_category,
+        decltype(*std::declval<Iterator &>() == std::declval<const T &>())>>
     : std::integral_constant<bool,
           std::is_same<Iterator, Sentinel>::value &&
               std::is_copy_constructible<Iterator>::value &&
@@ -106,7 +103,7 @@ auto contains_impl(const Container &c, const T &value, long /*priority*/) ->
 
 template <typename Container, typename T>
 auto contains(const Container &c,
-const T &value) -> decltype(detail::contains_impl(c, value, 0)) {
+    const T &value) -> decltype(detail::contains_impl(c, value, 0)) {
     return detail::contains_impl(c, value, 0);
 }
 

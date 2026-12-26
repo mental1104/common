@@ -58,8 +58,8 @@ struct has_size_method : std::false_type {};
 /// size() 表达式有效时启用大小读取。
 template <typename T>
 struct has_size_method<T,
-    std::void_t<decltype(std::declval<const T &>().size())>>
-    : std::true_type {};
+    std::void_t<decltype(std::declval<const T &>().size())>> : std::true_type {
+};
 
 /// 标记日志已支持的序列类型，其他类型仍沿用普通流式输出。
 template <typename T>
@@ -138,8 +138,7 @@ template <typename V, typename SourceLocation>
 void format_map_value(const V &value, int indent_level, std::ostream &out,
     SourceLocation loc, int indent_width, std::true_type /*map_tag*/) {
     out << "{\n";
-    write_map_entries(
-        value, indent_level + 1, out, loc, indent_width);
+    write_map_entries(value, indent_level + 1, out, loc, indent_width);
     out << "\n" << std::string(indent_level * indent_width, ' ') << "}";
 }
 
