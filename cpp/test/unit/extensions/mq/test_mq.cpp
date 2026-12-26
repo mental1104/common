@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <future>
@@ -123,6 +124,160 @@ protected:
   std::string namespace_;
   std::string topic_;
 };
+
+// 离线后端保留实际传入的确认凭据，既能检查归属，也能检查未确认消息的释放。
+class TestSubscription final : public IConsumerBackend {
+public:
+    std::weak_ptr<Receipt> last;
+    ReceiptPtr acknowledged;
+    ReceiptPtr rejected;
+    bool subscribed = true;
+    int closes = 0;
+
+    ReceiveResult receive(int timeout) override {
+        if (!subscribed || timeout < 0)
+            return ReceiveResult::failure(
+                MQError(ErrorCode::Backend, "receive", "offline"));
+        if (timeout == 0)
+            return ReceiveResult::failure(
+                MQError(ErrorCode::Timeout, "receive", "empty"));
+        BackendMessage item;
+        item.message.payload = make_record("data");
+        item.receipt = std::make_shared<Receipt>();
+        last = item.receipt;
+        return ReceiveResult::success(item);
+    }
+    OperationResult acknowledge(const ReceiptPtr &receipt) override {
+        acknowledged = receipt;
+        return OperationResult::success();
+    }
+    OperationResult negative_acknowledge(const ReceiptPtr &receipt) override {
+        rejected = receipt;
+        return OperationResult::success();
+    }
+    OperationResult unsubscribe() override {
+        subscribed = false;
+        return OperationResult::success();
+    }
+    OperationResult resubscribe() override {
+        subscribed = true;
+        return OperationResult::success();
+    }
+    OperationResult close() override {
+        ++closes;
+        return OperationResult::success();
+    }
+};
+
+// 离线发送后端可以注入失败和重复通知，验证调用方只收到一个最终结果。
+class TestDelivery final : public IProducerBackend {
+public:
+    bool fail = false;
+    int closes = 0;
+    SendResult send(const Message &) override {
+        return fail ? SendResult::failure("offline")
+                    : SendResult::success("sent");
+    }
+    OperationResult send_async(
+        const Message &msg, const DeliveryCallback &callback) override {
+        callback(send(msg));
+        callback(send(msg));
+        return OperationResult::success();
+    }
+    OperationResult close() override {
+        ++closes;
+        return OperationResult::success();
+    }
+};
+
+TEST(MessageQueueBridge, SendsAndSettlesMessages) {
+    // 通过公开入口分别观察同步结果和异步交付结果。
+    auto delivery = std::make_shared<TestDelivery>();
+    Producer producer(delivery);
+    Message message;
+    message.payload = make_record("data");
+    ASSERT_TRUE(producer.send(message).ok);
+    auto done = std::make_shared<std::promise<bool>>();
+    auto result = done->get_future();
+    ASSERT_TRUE(
+        producer.async()
+            .send_async(message,
+                [done](const SendResult &sent) { done->set_value(sent.ok); })
+            .ok);
+    ASSERT_EQ(
+        result.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    EXPECT_TRUE(result.get());
+    EXPECT_TRUE(producer.close().ok);
+    EXPECT_TRUE(producer.close().ok);
+    EXPECT_EQ(1, delivery->closes);
+    EXPECT_FALSE(producer.send(message).ok);
+
+    // 确认和否认必须转交各自收到的凭据。
+    auto sub = std::make_shared<TestSubscription>();
+    Consumer consumer(sub);
+    auto first = consumer.receive(100);
+    ASSERT_EQ("data", record_to_string(first->payload));
+    auto receipt = sub->last.lock();
+    consumer.acknowledge(first);
+    EXPECT_EQ(receipt, sub->acknowledged);
+    EXPECT_THROW(consumer.acknowledge(first), MQException);
+    auto next = consumer.receive(100);
+    consumer.negative_acknowledge(next);
+    EXPECT_EQ(sub->last.lock(), sub->rejected);
+    EXPECT_NE(receipt, sub->rejected);
+    consumer.unsubscribe();
+    EXPECT_FALSE(sub->subscribed);
+    consumer.resubscribe();
+    EXPECT_TRUE(sub->subscribed);
+    EXPECT_TRUE(consumer.close().ok);
+    EXPECT_TRUE(consumer.close().ok);
+    EXPECT_EQ(1, sub->closes);
+}
+
+TEST(MessageQueueBridge, ReportsDeliveryFailureOnce) {
+    auto backend = std::make_shared<TestDelivery>();
+    backend->fail = true;
+    Producer producer(backend);
+    Message message;
+    ASSERT_FALSE(producer.send(message).ok);
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    auto done = std::make_shared<std::promise<bool>>();
+    auto result = done->get_future();
+    ASSERT_TRUE(producer.async()
+                    .send_async(message,
+                        [calls, done](const SendResult &sent) {
+                            ++*calls;
+                            done->set_value(sent.ok);
+                        })
+                    .ok);
+    ASSERT_EQ(
+        result.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    EXPECT_FALSE(result.get());
+    EXPECT_TRUE(producer.close().ok);
+    EXPECT_EQ(1, calls->load());
+}
+
+TEST(MessageQueueBridge, InvalidatesManualReceipts) {
+    auto sub = std::make_shared<TestSubscription>();
+    Consumer consumer(sub);
+    Consumer other(std::make_shared<TestSubscription>());
+    EXPECT_THROW(consumer.receive(0), MQException);
+    EXPECT_THROW(consumer.receive(-1), MQException);
+    EXPECT_FALSE(sub->acknowledged || sub->rejected);
+    auto item = consumer.receive(100);
+    EXPECT_THROW(other.acknowledge(item), MQException);
+    item.reset();
+    EXPECT_TRUE(sub->last.expired());
+    auto old = consumer.receive(100);
+    consumer.unsubscribe();
+    consumer.resubscribe();
+    EXPECT_THROW(consumer.acknowledge(old), MQException);
+    auto current = consumer.receive(100);
+    ASSERT_TRUE(consumer.close().ok);
+    EXPECT_THROW(consumer.negative_acknowledge(current), MQException);
+    EXPECT_THROW(consumer.resubscribe(), MQException);
+    EXPECT_FALSE(sub->acknowledged || sub->rejected);
+}
 
 TEST(MessageQueueDomain, BuildsBackendTopicNames) {
   Message message;

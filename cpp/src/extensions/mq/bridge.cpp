@@ -100,7 +100,7 @@ public:
       accepted = OperationResult::failure(
           exception_error("send_async", std::string()));
     }
-    if (!accepted.ok && !completion->done.load()) {
+    if (!accepted.ok && !completion->done.exchange(true)) {
       // 同步拒绝不属于“已接受请求”，因此不调用用户 callback。
       {
         std::lock_guard<std::mutex> lock(mutex);
@@ -108,7 +108,7 @@ public:
           --pending_async;
       }
       cv.notify_all();
-    } else if (!accepted.ok && completion->done.load()) {
+    } else if (!accepted.ok) {
       // 后端已经同步完成 callback；该请求按已接受成功处理。
       return OperationResult::success();
     }
@@ -360,6 +360,7 @@ public:
       if (closed)
         return close_result;
       closed = true;
+      receipts.clear();
       stopping = true;
     }
     stop();
@@ -375,43 +376,71 @@ public:
     return result;
   }
 
+  void change_subscription(bool subscribe) {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (closed || running)
+          throw MQException(
+              MQError(closed ? ErrorCode::Closed : ErrorCode::AlreadyStarted,
+                  "subscription", "consumer is closed or running"));
+      OperationResult result =
+          subscribe ? backend->resubscribe() : backend->unsubscribe();
+      if (!result.ok) throw MQException(result.error);
+      // 只有成功切换订阅才让旧凭据失效，正在返回的旧消息也不能重新登记。
+      ++subscription;
+      receipts.clear();
+  }
+
   MessagePtr receive_manual(int timeout_millis) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (closed)
-        throw MQException(
-            MQError(ErrorCode::Closed, "receive", "consumer is closed"));
-      if (running)
-        throw MQException(
-            MQError(ErrorCode::AlreadyStarted, "receive",
-                    "manual receive is unavailable while consumer is started"));
-    }
-    ReceiveResult result = backend->receive(timeout_millis);
-    if (!result.ok)
-      throw MQException(result.error);
-    MessagePtr message(new Message(result.value.message));
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      receipts[message.get()] = result.value.receipt;
-    }
-    if (listener)
-      listener(message);
-    return message;
+      std::size_t current;
+      {
+          std::lock_guard<std::mutex> lock(mutex);
+          current = subscription;
+          if (closed)
+              throw MQException(
+                  MQError(ErrorCode::Closed, "receive", "consumer is closed"));
+          if (running)
+              throw MQException(MQError(ErrorCode::AlreadyStarted, "receive",
+                  "manual receive is unavailable while consumer is started"));
+      }
+      ReceiveResult result = backend->receive(timeout_millis);
+      if (!result.ok) throw MQException(result.error);
+      // 消息可能比消费者活得更久。最后一个句柄释放时同步移除未提交的凭据。
+      std::weak_ptr<ConsumerState> owner = shared_from_this();
+      MessagePtr message(
+          new Message(result.value.message), [owner](Message *item) {
+              if (auto state = owner.lock()) {
+                  std::lock_guard<std::mutex> lock(state->mutex);
+                  state->receipts.erase(item);
+              }
+              delete item;
+          });
+      {
+          std::lock_guard<std::mutex> lock(mutex);
+          if (closed || subscription != current)
+              throw MQException(MQError(
+                  ErrorCode::Canceled, "receive", "subscription changed"));
+          receipts[message.get()] = result.value.receipt;
+      }
+      if (listener) listener(message);
+      return message;
   }
 
   ReceiptPtr take_receipt(const MessagePtr &message) {
-    if (!message)
-      throw MQException(MQError(ErrorCode::InvalidMessage, "receipt",
-                                "message must not be null"));
-    std::lock_guard<std::mutex> lock(mutex);
-    std::map<const Message *, ReceiptPtr>::iterator it =
-        receipts.find(message.get());
-    if (it == receipts.end())
-      throw MQException(MQError(ErrorCode::InvalidMessage, "receipt",
-                                "message does not belong to this consumer"));
-    ReceiptPtr receipt = it->second;
-    receipts.erase(it);
-    return receipt;
+      if (!message)
+          throw MQException(MQError(ErrorCode::InvalidMessage, "receipt",
+              "message must not be null"));
+      std::lock_guard<std::mutex> lock(mutex);
+      if (closed)
+          throw MQException(
+              MQError(ErrorCode::Closed, "receipt", "consumer is closed"));
+      std::map<const Message *, ReceiptPtr>::iterator it =
+          receipts.find(message.get());
+      if (it == receipts.end())
+          throw MQException(MQError(ErrorCode::InvalidMessage, "receipt",
+              "message does not belong to this consumer"));
+      ReceiptPtr receipt = it->second;
+      receipts.erase(it);
+      return receipt;
   }
 
   std::shared_ptr<IConsumerBackend> backend;
@@ -425,6 +454,7 @@ public:
   bool closed;
   MQError last_error;
   OperationResult close_result;
+  std::size_t subscription = 0;
   std::map<const Message *, ReceiptPtr> receipts;
 };
 
@@ -510,15 +540,11 @@ void Consumer::negative_acknowledge(const MessagePtr &message) {
 }
 
 void Consumer::unsubscribe() {
-  OperationResult result = state_->backend->unsubscribe();
-  if (!result.ok)
-    throw MQException(result.error);
+  state_->change_subscription(false);
 }
 
 void Consumer::resubscribe() {
-  OperationResult result = state_->backend->resubscribe();
-  if (!result.ok)
-    throw MQException(result.error);
+  state_->change_subscription(true);
 }
 
 } // namespace mq
