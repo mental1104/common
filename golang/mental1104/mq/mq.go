@@ -216,6 +216,7 @@ type Message struct {
 	ID        string
 
 	receiptID string
+	owner     *Consumer
 }
 
 // NewMessage 从 payload 创建拥有独立字节副本的 Message。
@@ -262,20 +263,28 @@ type BackendMessage struct {
 // NewBackendMessage 创建 BackendMessage，并清除传入 Message 中可能残留的凭据。
 func NewBackendMessage(message Message, receiptID string) BackendMessage {
 	message.receiptID = ""
+	message.owner = nil
 	return BackendMessage{Message: CloneMessage(message), ReceiptID: receiptID}
 }
 
 // attachReceipt 把 backend 凭据附加到返回给当前 Consumer 的消息副本。
-func attachReceipt(message Message, receiptID string) Message {
+func (c *Consumer) attachReceipt(message Message, receiptID string) Message {
 	cloned := CloneMessage(message)
 	cloned.receiptID = receiptID
+	cloned.owner = c
 	return cloned
 }
 
 // receiptOf 读取 Message 的内部确认凭据。
 // 非当前 Consumer 产生的消息没有凭据，返回 ErrInvalidMessage。
-func receiptOf(message Message) (string, error) {
-	if message.receiptID == "" {
+func (c *Consumer) receiptOf(message Message) (string, error) {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return "", ErrClosed
+	}
+	if message.owner != c || message.receiptID == "" {
 		return "", ErrInvalidMessage
 	}
 	return message.receiptID, nil

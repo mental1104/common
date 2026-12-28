@@ -684,3 +684,16 @@ useProductJSON(result.Value)
 - 等待超过 `WaitTimeout` 时，若提供 stale getter 且命中，则返回 `Stale=true`；否则返回 `ErrRebuildTimeout`。
 - `LockTTL`、`CacheTTL`、等待和轮询参数必须有效；默认锁 TTL 3 秒、缓存 TTL 10 分钟、等待 500ms、轮询 20～50ms。
 - 这是集群级回源抑制，不是 exactly-once。网络分区、进程暂停或 loader 超过锁 TTL 时仍可能重复回源；支付、扣款等业务必须使用业务唯一键、数据库约束和幂等记录。
+
+## Kafka 与 Pulsar 消息队列
+
+Go 1.22 及以上可用 [mq/factory](mental1104/mq/factory) 创建生产者和消费者。Kafka 使用 kafka-go，Pulsar 使用 pulsar-client-go，版本见 go.mod。下面的[完整示例](mental1104/mq/examples/bridge_demo/main.go)会创建独立主题和订阅，需在允许自动建主题的测试集群运行。端口按本地映射调整，在 golang 目录执行。
+
+```sh
+MQ_BACKEND=kafka KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:29092 go run ./mental1104/mq/examples/bridge_demo
+MQ_BACKEND=pulsar PULSAR_SERVICE_URL=pulsar://127.0.0.1:16650 go run ./mental1104/mq/examples/bridge_demo
+```
+
+示例先调用 `producer.Send`，再用 `producer.Async().SendAsync` 提交并等待回调。终端应出现同步结果、异步回调结果和两条消费记录（sync-message、async-message）。Kafka 示例会等待分区选出 leader，生产代码应使用已就绪的主题。
+
+回调在后端安排的 goroutine 中执行，共享数据需要同步。每个消费者串行执行 handler。Stop 取消接收，已返回的确认决策仍受 Start 传入的上下文约束。手动确认只能使用当前消费者收到的消息。Kafka 否认消息时重建同组 Reader，未提交的偏移量可能重新分配。Pulsar 使用原生单条否认。Close 等待超时后，释放仍会继续，可再次调用 Close 等待最终结果。

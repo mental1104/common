@@ -12,6 +12,7 @@ import (
 	commonmq "github.com/mental1104/common/golang/mental1104/mq"
 	"github.com/mental1104/common/golang/mental1104/mq/factory"
 	kafkamq "github.com/mental1104/common/golang/mental1104/mq/kafka"
+	kafkago "github.com/segmentio/kafka-go"
 )
 
 // requireKafkaBrokers 从环境变量读取真实 Kafka bootstrap 地址。
@@ -91,6 +92,14 @@ func TestKafkaBridgeWithRealBroker(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// 每轮使用新主题。先等分区选出 leader，避免把元数据尚未传播误判为首次写入失败。
+	name, err := commonmq.BuildKafkaTopic(topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kafkago.DefaultDialer.LookupLeader(ctx, "tcp", brokers[0], name, 0); err != nil {
+		t.Fatalf("prepare Kafka topic %s: %v", name, err)
+	}
 	syncMessage := commonmq.NewMessage([]byte("sync-message"))
 	if _, err := producer.Send(ctx, syncMessage); err != nil {
 		t.Fatalf("send Kafka sync message: %v", err)
