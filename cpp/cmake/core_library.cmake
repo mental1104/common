@@ -68,6 +68,9 @@ int main() { boost::multiprecision::mpfr_float value(1); return value == 1 ? 0 :
 endif()
 
 include("${PROJECT_SOURCE_DIR}/cmake/modules/json.cmake")
+if(M1104_HAS_JSON_NLOHMANN OR M1104_HAS_JSON_RAPIDJSON OR M1104_HAS_JSON_CJSON)
+  target_sources(mental1104 PRIVATE src/extensions/container/cli_runtime.cpp)
+endif()
 set(M1104_HAS_REDIS_LOCK FALSE)
 if(M1104_ENABLE_REDIS_LOCK AND TARGET HIREDIS::lib AND TARGET REDISPP::lib)
   set(M1104_HAS_REDIS_LOCK TRUE)
