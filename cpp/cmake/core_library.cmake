@@ -21,6 +21,9 @@ endif()
 if(WIN32)
   target_sources(mental1104 PRIVATE src/platform/os/windows/filesystem.cpp src/platform/os/windows/move.cpp)
 else()
+  target_sources(mental1104 PRIVATE
+    src/platform/process/run.cpp
+    src/extensions/container/cli_runtime.cpp)
   target_sources(mental1104 PRIVATE src/platform/os/posix/filesystem.cpp src/platform/os/posix/move.cpp)
   if(APPLE)
     target_sources(mental1104 PRIVATE src/platform/os/macos/filesystem.cpp)

@@ -1,6 +1,7 @@
 # 在任何 SDK 探测之前建立核心。完整共享库复用同一批对象。
 find_package(Threads REQUIRED)
 add_library(m1104_portable OBJECT
+  src/composition/container/environment.cpp
   src/composition/cache/bloom_filter.cpp
   src/composition/concurrency/thread/thread_pool_executor.cpp
   src/core/concurrency/thread/thread_util.cpp

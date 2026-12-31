@@ -14,6 +14,7 @@ struct ContainerSpec {
     Arguments command;
     std::uint16_t port = 0;
     Arguments ready_command;
+    std::uint32_t memory_mib = 0;
 };
 
 struct Endpoint {
