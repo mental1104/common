@@ -19,12 +19,10 @@ TEST(PulsarContainer, ProducesConsumesAcknowledgesAndRemovesBroker) {
 
     // Broker lookup 会返回通告端口，宿主和容器使用相同的回环端口。
     ContainerSpec broker;
-    const char* image = std::getenv("M1104_PULSAR_IMAGE");
-    broker.image = image ? image : "apachepulsar/pulsar:3.2.0";
+    broker.image = "apachepulsar/pulsar:3.2.0";
     broker.command = {"bin/pulsar", "standalone", "-nss",
         "--advertised-address", "127.0.0.1"};
     broker.port = 6650;
-    broker.memory_mib = 4096;
     broker.ready_command = {"bin/pulsar-admin", "brokers", "healthcheck"};
 
     // 拉取镜像、创建并启动独立容器，等待 broker 真正可用。

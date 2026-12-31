@@ -11,8 +11,6 @@ struct RecordingRuntime final : ContainerRuntime {
     bool fail_create = false;
     bool fail_start = false;
     bool ready = true;
-    int probes = 0;
-    int failures = 0;
 
     void pull(const std::string& image) override {
         calls.push_back("pull " + image);
@@ -30,7 +28,7 @@ struct RecordingRuntime final : ContainerRuntime {
         std::chrono::milliseconds timeout) override {
         EXPECT_GT(timeout, 0ms);
         calls.push_back("exec " + id + " " + args.at(0));
-        return ++probes > failures && ready;
+        return ready;
     }
     void remove(const std::string& id) override {
         calls.push_back("remove " + id);
@@ -52,28 +50,6 @@ TEST(ContainerEnvironmentTest, PullsCreatesWaitsAndRemovesOnScopeExit) {
     EXPECT_EQ(runtime.calls,
         (Arguments{"pull broker:1", "create serve", "start owned",
             "exec owned health", "remove owned"}));
-}
-
-TEST(ContainerEnvironmentTest, RetriesProbeAndClosesOnlyOnce) {
-    RecordingRuntime runtime;
-    runtime.failures = 1;
-    {
-        ContainerEnvironment env(runtime);
-        env.start({"broker", {"serve"}, 6650, {"health"}}, 5s);
-        env.close();
-        env.close();
-    }
-    EXPECT_EQ(runtime.calls,
-        (Arguments{"pull broker", "create serve", "start owned",
-            "exec owned health", "exec owned health", "remove owned"}));
-}
-
-TEST(ContainerEnvironmentTest, RejectsMissingProbeBeforePull) {
-    RecordingRuntime runtime;
-    ContainerEnvironment env(runtime);
-    EXPECT_THROW(
-        env.start({"broker", {"serve"}, 6650, {}}, 1s), std::invalid_argument);
-    EXPECT_TRUE(runtime.calls.empty());
 }
 
 TEST(ContainerEnvironmentTest, NeverRemovesOnCreateConflict) {

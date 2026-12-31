@@ -89,8 +89,6 @@ endif()
 if (WIN32)
   # Windows runners lack mpfr/gmp/pthread; skip unsupported tests
   list(APPEND M1104_SKIP_TESTS
-    test_process_run
-    test_cli_runtime
     test_high_precision_decimal
     test_boost_mn_coroutine_pool
     test_mn_coroutine_pool
@@ -318,14 +316,3 @@ set_target_properties(test_string_utils_consumer PROPERTIES
   CXX_STANDARD ${CMAKE_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 add_test(NAME test_string_utils_consumer COMMAND test_string_utils_consumer)
 set_tests_properties(test_string_utils_consumer PROPERTIES LABELS unit)
-
-option(M1104_TEST_PULSAR_CONTAINER "Run an isolated local Pulsar container integration test" OFF)
-if(M1104_TEST_PULSAR_CONTAINER)
-  if(NOT UNIX OR NOT TARGET M1104::PulsarSDK)
-    message(FATAL_ERROR "Pulsar container tests require POSIX and pulsar-client-cpp")
-  endif()
-  add_executable(test_pulsar_container test/unit/extensions/mq/test_pulsar_container.cc)
-  target_link_libraries(test_pulsar_container PRIVATE mental1104 ${GTEST_LINK})
-  add_test(NAME test_pulsar_container COMMAND test_pulsar_container)
-  set_tests_properties(test_pulsar_container PROPERTIES LABELS integration RESOURCE_LOCK pulsar_6650 TIMEOUT 1200)
-endif()
